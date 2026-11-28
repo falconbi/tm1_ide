@@ -72,6 +72,25 @@ export default function DeploySync({ source }) {
             writes into {source} and would move the data under in-flight work.
           </p>
         </div>
+
+        <details className="border border-border rounded-md bg-muted/20">
+          <summary className="px-3 py-2 text-xs font-semibold cursor-pointer select-none">Full steps — how this works</summary>
+          <div className="px-3 pb-3 pt-1 space-y-2 text-[11px] text-muted-foreground leading-relaxed">
+            <p><span className="text-foreground">What it is.</span> The one direction work flows back: PROD changes, copied onto {source}. Nothing is sent to PROD, and nothing here is a deploy.</p>
+            <p><span className="text-foreground">When to run it.</span> When {source} has fallen behind — a load added accounts on PROD, a subset or a chore was fixed there — and you need {source} to match before building on it. It is not automatic and not scheduled; weekly is typical.</p>
+            <p><span className="text-foreground">Before you start.</span> Every change set on {source} must be closed or retired. This screen refuses while one is open, because the sync writes into {source} and would move the ground under work in progress.</p>
+            <p className="text-foreground">Then, in order:</p>
+            <p>1. <span className="text-foreground">Pick PROD</span>, then <span className="text-foreground">Show what PROD changed</span>. The IDE reads both servers and compares them, using the last deploy as the baseline where there is one. It lists elements added on PROD, elements PROD removed, moved elements, weight and type changes, attribute definitions, hierarchies, subsets, views and chore schedules.</p>
+            <p>2. <span className="text-foreground">Read the clashes first.</span> Where both sides changed the same thing, PROD wins by default: the clash line shows PROD value, {source} value, and the change set that made the {source} change. That change set owner is told, with their set named.</p>
+            <p>3. <span className="text-foreground">Untick what should wait.</span> Everything is ticked. An untick skips that item for this run only — it comes back at the next sync. It is not a merge, and not a keep-forever.</p>
+            <p>4. <span className="text-foreground">Sync into {source}.</span> The work is written as one change set of kind <span className="font-mono">sync</span>, then closed, so {source} commits and the result shows the <span className="font-mono">DEV After Close</span> commit. That set owns nothing: <span className="text-foreground">Ready to deploy</span> never lists it and it can never be released.</p>
+            <p><span className="text-foreground">What is left alone.</span> What {source} added or changed itself is reported, not offered. Control objects and anything identical on both sides are skipped. A delete is always a named row, never silent.</p>
+            <p><span className="text-foreground">Chores.</span> Only a PROD-side schedule change is offered. A copied chore lands <span className="text-foreground">switched off</span> on {source}, so a sync cannot start something running; you switch it on when you mean to.</p>
+            <p><span className="text-foreground">Attributes.</span> Definitions (name and type) come across; a missing definition is reported but not preselected, because TM1 Git keeps no attribute baseline to say who removed it. Attribute values are data and are not copied here.</p>
+            <p><span className="text-foreground">If it fails.</span> The run stops at the failed write and says what was written and what was not — it does not carry on quietly.</p>
+          </div>
+        </details>
+
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">PROD</span>
           <select value={target} onChange={e => { setTarget(e.target.value); setPlan(null); setResult(null) }} className="bg-muted border border-border rounded px-2 py-1 text-xs">

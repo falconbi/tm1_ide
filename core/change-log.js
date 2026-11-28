@@ -124,11 +124,35 @@ function parseEntry(e) {
 
 // ── Sessions ──────────────────────────────────────────────────────────────────
 
+// One open change set per person per server, enforced rather than assumed.
+// A second open set would capture nothing — every save goes to the newest open
+// set — so the first would sit there looking live while its work went elsewhere.
+// `sync` and `carry-back` are system sets and are never blocked by this.
+function openSessionError(existing, server) {
+    const e = new Error(`"${existing.name}" is already open on ${server}. Close or retire it before starting another.`)
+    e.status = 409
+    e.code = 'SESSION_OPEN'
+    e.openSession = { id: existing.id, name: existing.name }
+    return e
+}
+
+// The rule is checked at the entry points a person or an agent uses to start a
+// set (the start route, the MCP tool, resume). startSession stays the storage
+// primitive: system sets (sync, carry-back) and test fixtures may hold more than
+// one, and they are not the case this protects against.
+function assertNoOpenSession(server, user) {
+    if (!server || !user) return null
+    const open = getActiveSession(server, user)
+    if (open) throw openSessionError(open, server)
+    return null
+}
+
 function startSession(name, server, user, kind = 'change') {
+    const k = kind ?? 'change'
     const id  = randomUUID()
     const now = new Date().toISOString()
     db.prepare(`INSERT INTO sessions (id, name, server, user, started_at, kind) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(id, name, server, user ?? 'unknown', now, kind ?? 'change')
+      .run(id, name, server, user ?? 'unknown', now, k)
     return db.prepare(`SELECT * FROM sessions WHERE id = ?`).get(id)
 }
 
@@ -139,6 +163,13 @@ function closeSession(id, { user, tests } = {}) {
 }
 
 function resumeSession(id) {
+    // Resuming is the other way to end up with two open sets: reopen one while
+    // another is already open and saves start splitting between them.
+    const sess = getSession(id)
+    if (sess && (sess.kind ?? 'change') === 'change' && sess.user) {
+        const open = getActiveSession(sess.server, sess.user)
+        if (open && open.id !== id) throw openSessionError(open, sess.server)
+    }
     db.prepare(`UPDATE sessions SET closed_at = NULL WHERE id = ?`).run(id)
     return db.prepare(`SELECT * FROM sessions WHERE id = ?`).get(id)
 }
@@ -744,6 +775,7 @@ try { db.exec(`ALTER TABLE log_entries ADD COLUMN user TEXT`) } catch { /* alrea
 // The TM1 login a change was made with (the MCP's builder identity), next to the developer in `user`.
 try { db.exec(`ALTER TABLE log_entries ADD COLUMN identity TEXT`) } catch { /* already migrated */ }
 
-module.exports = { startSession, getSession, getSessionManifest, closeSession, resumeSession, updateSessionDescription, setSessionCommit, setSessionRelease, markSessionDeployed, markSessionNoChange, markSessionWontDeploy, unmarkSessionWontDeploy, markSessionCovered, getActiveSession, getSessions, getAllSessions, getSessionLog, getCrossSessionTouches, getObjectOrdering, getObjectOwner, getEntriesSince, getMaxEntryId, getEntriesSinceId, getSessionLogVerbose, getRecentLog, getObjectHistory, getEntryById, writeLog, writeReadAudit, getReadAudit, pruneReadAudit, findArchivableEntries, pruneEntries, changeObjectCount,
+module.exports = {
+    openSessionError, assertNoOpenSession, startSession, getSession, getSessionManifest, closeSession, resumeSession, updateSessionDescription, setSessionCommit, setSessionRelease, markSessionDeployed, markSessionNoChange, markSessionWontDeploy, unmarkSessionWontDeploy, markSessionCovered, getActiveSession, getSessions, getAllSessions, getSessionLog, getCrossSessionTouches, getObjectOrdering, getObjectOwner, getEntriesSince, getMaxEntryId, getEntriesSinceId, getSessionLogVerbose, getRecentLog, getObjectHistory, getEntryById, writeLog, writeReadAudit, getReadAudit, pruneReadAudit, findArchivableEntries, pruneEntries, changeObjectCount,
     recordSessionDeploy, getSessionDeploy, getSessionDeploys, getDeploysForSessions, deployTargets, hasAnyDeploy, hasCompleteDeploy, setSessionDeployStatus, latestDeployTo, getDeploysForTarget, recordSessionRelease, getSessionRelease, getSessionReleases,
     recordTestReclone, latestTestReclone }

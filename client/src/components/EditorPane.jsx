@@ -53,7 +53,7 @@ export default function EditorPane({ groupId }) {
         {tab.type === 'diff'            && <DiffTab            key={tab.id} tab={tab} />}
         {tab.type === 'cubemap'         && <CubeMapEditor      key={tab.id} tab={tab} />}
         {tab.type === 'lens'           && <LensEditor        key={tab.id} tab={tab} />}
-        {tab.type === 'deploy'         && <DeployTab          key={tab.id} />}
+        {tab.type === 'deploy'         && <DeployTab          key={tab.id} tabId={tab.id} />}
         {tab.type === 'transactionlog'  && (
           <div key={tab.id} className="flex h-full min-h-0 bg-sidebar">
             <TransactionLogPanel

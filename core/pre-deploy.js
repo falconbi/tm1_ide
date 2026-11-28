@@ -78,6 +78,7 @@ function classifyDrift(entries = []) {
             object: fileObject(e?.file),
             kind,
             summary: e?.summary ?? null,
+            chore: e?.chore ?? null,
             devMissing: e?.devMissing ?? null,
         }
         if (kind === RULE_PROCESS) {
@@ -89,7 +90,7 @@ function classifyDrift(entries = []) {
             stops.push(row)
         } else if (kind === DIMENSION || kind === SUBSET || kind === VIEW || kind === CHORE || kind === ATTRIBUTE) {
             row.reason = kind === CHORE
-                ? 'chore schedule changed on the target — kept in the release; the sync copies it to DEV with the chore off'
+                ? `chore changed on the target${e?.chore?.summary ? ` (${e.chore.summary})` : ''} — kept in the release; it stays exactly as the target has it, and the sync copies it to DEV with the chore switched off`
                 : 'changed on the target — kept in the release; DEV is behind, run the sync'
             kept.push(row)
             sync.push(row)
@@ -245,6 +246,23 @@ async function preDeployCheck(target, {
     out.kept = c.kept
     out.sync = c.sync
 
+    // Chore decisions (Decision 1, 27 Nov): kept unless the set changed the same
+    // chore, or a step runs a process this release deletes.
+    let records = null
+    if (session) {
+        try {
+            const cl2 = require('./change-log')
+            const recordedChanges = deps.recordedChanges ?? require('./recorded-changes').recordedChanges
+            records = recordedChanges(deps.sessionLog ? deps.sessionLog(session) : cl2.getSessionLogVerbose(session))
+        } catch { records = null }
+    }
+    if (records) {
+        const d = choreDecisions({ kept: out.kept, sync: out.sync, records })
+        out.kept = d.kept
+        out.sync = d.sync
+        out.stops.push(...d.stops)
+    }
+
     // Part D.5 — DEV deleted an attribute, dimension or cube that a process on
     // the TARGET still uses. The close check looks at DEV's processes; a
     // PROD-only process is only visible here, before the deploy would break it.
@@ -285,4 +303,58 @@ async function preDeployCheck(target, {
     return out
 }
 
-module.exports = { fileKind, fileObject, classifyDrift, stopMessage, preDeployCheck }
+// ── A chore changed on the target (Decision 1, 27 Nov) ───────────────────────
+// Kept, not stopped, unless one of two things is true:
+//   (a) this change set changed the same chore — the release would have to choose
+//       between two versions, so it stops and names both;
+//   (b) a step the target added or changed runs a process this release deletes —
+//       the pull would leave the chore pointing at nothing.
+// Everything else about the target's chore is kept exactly as the target has it;
+// the sync is how DEV catches up, with the chore switched off.
+function choreDecisions({ kept = [], sync = [], records = null } = {}) {
+    const out = { kept: [...kept], sync: [...sync], stops: [] }
+    if (!records) return out
+    const choresChanged = records.objects?.choreSchedules ?? new Map()
+    const goneProcesses = new Map()
+    for (const d of records.deletes ?? []) {
+        if (d.type === 'process') goneProcesses.set(String(d.name).toLowerCase(), 'deletes')
+    }
+    const isChore = (row, name) => row.kind === 'chore' && String(row.object ?? '').toLowerCase() === String(name).toLowerCase()
+
+    for (const [key, change] of choresChanged) {
+        const name = change?.name ?? key
+        const row = out.kept.find(k => isChore(k, name))
+        if (!row) continue
+        const setChange = change?.after ?? change?.before ?? null
+        const bits = []
+        if (setChange?.StartTime) bits.push(`start time ${setChange.StartTime}`)
+        if (setChange?.Frequency) bits.push(`frequency ${setChange.Frequency}`)
+        if (setChange?.ExecutionMode) bits.push(`commit mode ${setChange.ExecutionMode}`)
+        out.kept = out.kept.filter(k => !isChore(k, name))
+        out.sync = out.sync.filter(k => !isChore(k, name))
+        out.stops.push({
+            kind: 'chore-conflict',
+            object: name,
+            reason: `this change set changed chore "${name}"${bits.length ? ` (${bits.join(', ')})` : ''} and the target changed it too${row.chore?.summary ? ` (${row.chore.summary})` : ''} — decide which one wins, on DEV, then release it`,
+        })
+    }
+
+    for (const row of [...out.kept, ...out.sync]) {
+        if (row.kind !== 'chore' || !row.chore?.after?.steps?.length) continue
+        for (const st of row.chore.after.steps) {
+            const key = String(st.process ?? '').toLowerCase()
+            if (!key || !goneProcesses.has(key)) continue
+            out.kept = out.kept.filter(k => k !== row)
+            out.sync = out.sync.filter(k => k !== row)
+            out.stops.push({
+                kind: 'chore-step-deleted-process',
+                object: row.object,
+                reason: `the target's chore "${row.object}" step ${st.step + 1} runs ${st.process}, which this change set ${goneProcesses.get(key)} — put that step right on DEV first, or drop the delete`,
+            })
+            break
+        }
+    }
+    return out
+}
+
+module.exports = { fileKind, fileObject, classifyDrift, stopMessage, preDeployCheck, choreDecisions }

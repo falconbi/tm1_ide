@@ -34,6 +34,49 @@ function classifyDriftFile(file) {
     return { blocking: true, kind: 'object' }
 }
 
+// A chore is a schedule plus an ordered list of steps (process + parameters).
+// Describe both sides so the check can name what changed, and so a step that runs
+// a process the release deletes is visible.
+const choreSteps = (doc) => (doc?.Tasks ?? []).map(t => ({
+    step: Number(t?.Step ?? 0),
+    process: t?.Process?.Name ?? t?.Process ?? null,
+    parameters: (t?.Parameters ?? []).map(p => `${p?.Name}=${p?.Value ?? ''}`),
+}))
+const choreParts = (doc) => ({
+    startTime: doc?.StartTime ?? null,
+    frequency: doc?.Frequency ?? null,
+    executionMode: doc?.ExecutionMode ?? null,
+    active: !!doc?.Active,
+    steps: choreSteps(doc),
+})
+function describeChore(beforeText, afterText) {
+    const parse = (t) => { try { return t ? JSON.parse(t) : null } catch { return null } }
+    const b = parse(beforeText), a = parse(afterText)
+    if (!b && !a) return { summary: '', before: null, after: null }
+    const B = b ? choreParts(b) : null
+    const A = a ? choreParts(a) : null
+    const bits = []
+    if (B && A) {
+        for (const [field, label] of [['startTime', 'start time'], ['frequency', 'frequency'], ['executionMode', 'commit mode']]) {
+            if (String(B[field] ?? '') !== String(A[field] ?? '')) bits.push(`${label} ${B[field] ?? '—'} → ${A[field] ?? '—'}`)
+        }
+        const byStep = (list) => new Map((list ?? []).map(x => [x.step, x]))
+        const bs = byStep(B.steps), as = byStep(A.steps)
+        for (const [n, st] of as) {
+            const was = bs.get(n)
+            if (!was) bits.push(`step ${n + 1} added: ${st.process}`)
+            else if (was.process !== st.process) bits.push(`step ${n + 1} now runs ${st.process} (was ${was.process})`)
+            else if (JSON.stringify(was.parameters) !== JSON.stringify(st.parameters)) bits.push(`step ${n + 1} parameters changed`)
+        }
+        for (const [n, st] of bs) if (!as.has(n)) bits.push(`step ${n + 1} removed: ${st.process}`)
+    } else if (A) {
+        bits.push(`new on the target: ${A.steps.length} step${A.steps.length === 1 ? '' : 's'}`)
+    } else if (B) {
+        bits.push('removed on the target')
+    }
+    return { summary: bits.join(' · '), before: B, after: A }
+}
+
 // ── Human summary of a changed file ─────────────────────────────────────────
 // The check names the object; these add what actually differs, so the screen can
 // say "Dimension WFP Employee — 2 elements added: …" instead of only the name.
@@ -234,6 +277,11 @@ async function driftCheckUnlocked(server, { token, gitUser = gitIdentity.user(),
                         const after = e.status === 'D' ? null : git(work, 'show', `origin/${liveBranch}:${e.file}`)
                         e.summary = describeDimension(before, after)
                         e.prodAdded = dimensionSnapshot(before, after)
+                    } else if (/^chores\/[^/]+\.json$/i.test(e.file)) {
+                        const before = e.status === 'A' ? null : git(work, 'show', `${deployed}:${e.file}`)
+                        const after = e.status === 'D' ? null : git(work, 'show', `origin/${liveBranch}:${e.file}`)
+                        e.chore = describeChore(before, after)
+                        e.summary = e.chore.summary
                     }
                 } catch { /* leave the summary empty */ }
             }

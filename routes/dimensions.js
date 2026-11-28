@@ -10,7 +10,8 @@ app.post('/api/dimension/create', async (req, res) => {
         if (!gateWrite(res, server)) return
         const client = makeClient(server, req.ideToken)
         await makeClient(server, req.ideToken).createDimension(name)
-        const { hasSession } = cl.writeLog({ server, action: 'DIMENSION_CREATED', objectType: 'dimension', objectName: name, user: req.user })
+        const { hasSession } = cl.writeLog({ server, action: 'DIMENSION_CREATED', objectType: 'dimension', objectName: name, user: req.user,
+            afterState: { dimension: name } })
         res.json({ ok: true, noSession: !hasSession })
     } catch (e) {
         res.status(500).json({ error: e.message })
@@ -105,7 +106,8 @@ app.delete('/api/dimension', async (req, res) => {
         if (!gateWrite(res, req.query.server)) return
         const client = makeClient(req.query.server, req.ideToken)
         await client.deleteDimension(req.query.name)
-        const { hasSession } = cl.writeLog({ server: req.query.server, action: 'DIMENSION_DELETED', objectType: 'dimension', objectName: req.query.name, user: req.user })
+        const { hasSession } = cl.writeLog({ server: req.query.server, action: 'DIMENSION_DELETED', objectType: 'dimension', objectName: req.query.name, user: req.user,
+            beforeState: { dimension: req.query.name } })
         res.json({ ok: true, noSession: !hasSession })
     } catch (e) {
         res.status(500).json({ error: e.message })
@@ -197,7 +199,8 @@ app.post('/api/dimension/attribute-def', async (req, res) => {
         const { server, dimension, name, type, hierarchy } = req.body
         if (!gateWrite(res, server)) return
         await makeClient(server, req.ideToken).createElementAttribute(dimension, name, type, hierarchy)
-        const { hasSession } = cl.writeLog({ server, action: 'ATTRIBUTE_CREATED', objectType: 'attribute', objectName: name, detail: dimension, user: req.user })
+        const { hasSession } = cl.writeLog({ server, action: 'ATTRIBUTE_CREATED', objectType: 'attribute', objectName: name, detail: dimension, user: req.user,
+            afterState: { attribute: name, type, dimension, hierarchy: hierarchy ?? dimension } })
         res.json({ ok: true, noSession: !hasSession })
     } catch (e) {
         res.status(500).json({ error: e.message })
@@ -209,7 +212,8 @@ app.delete('/api/dimension/attribute-def', async (req, res) => {
         const { server, dimension, name, hierarchy } = req.query
         if (!gateWrite(res, server)) return
         await makeClient(server, req.ideToken).deleteElementAttribute(dimension, name, hierarchy)
-        const { hasSession } = cl.writeLog({ server, action: 'ATTRIBUTE_DELETED', objectType: 'attribute', objectName: name, detail: dimension, user: req.user })
+        const { hasSession } = cl.writeLog({ server, action: 'ATTRIBUTE_DELETED', objectType: 'attribute', objectName: name, detail: dimension, user: req.user,
+            beforeState: { attribute: name, dimension, hierarchy: hierarchy ?? dimension } })
         res.json({ ok: true, noSession: !hasSession })
     } catch (e) {
         res.status(500).json({ error: e.message })
@@ -326,7 +330,20 @@ app.delete('/api/dimension/element', async (req, res) => {
         const el = (els ?? []).find(e => String(e.Name).toLowerCase() === String(name).toLowerCase())
         const edge = (eds ?? []).find(e => String(e.ComponentName).toLowerCase() === String(name).toLowerCase())
         const tm1Type = el?.Type === 'C' ? 'Consolidated' : el?.Type === 'S' ? 'String' : 'Numeric'
+        // Deleting a consolidation also removes the links to its children. Those are
+        // changes of their own: without a record, Build Release sees links the target
+        // has and the release does not, and refuses ("no record removed it").
+        const childLinks = (eds ?? [])
+            .filter(e => String(e.ParentName).toLowerCase() === String(name).toLowerCase())
+            .map(e => ({ child: e.ComponentName, weight: e.Weight ?? 1 }))
         await client.deleteElement(dimension, name, hierarchy)
+        for (const link of childLinks) {
+            cl.writeLog({
+                server, action: 'ELEMENT_UNLINKED', objectType: 'dimension', objectName: dimension, user: req.user,
+                detail: `${name} · removed ${link.child}`,
+                beforeState: { element: link.child, parent: name, weight: link.weight, hierarchy: hierarchy ?? dimension },
+            })
+        }
         cl.writeLog({ server, action: 'ELEMENT_DELETED', objectType: 'dimension', objectName: dimension, detail: name, user: req.user,
             beforeState: { element: name, type: tm1Type, parent: edge?.ParentName ?? null, weight: edge?.Weight ?? null, hierarchy: hierarchy ?? dimension } })
         res.json({ ok: true })

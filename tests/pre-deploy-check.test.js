@@ -44,7 +44,7 @@ test('elements, subsets, views and chores are kept and named for the sync', () =
     assert.equal(r.stops.length, 0)
     assert.deepEqual(r.kept.map(k => k.kind).sort(), ['chore', 'dimension', 'subset', 'view'])
     assert.equal(r.sync.length, 4)
-    assert.match(r.kept.find(k => k.kind === 'chore').reason, /chore off/)
+    assert.match(r.kept.find(k => k.kind === 'chore').reason, /switched off/)
     // Names are the model objects, not Git path segments, and the summary travels.
     assert.equal(r.kept.find(k => k.kind === 'dimension').object, 'Employee')
     assert.equal(r.kept.find(k => k.kind === 'dimension').summary, '+2 elements: A, B')

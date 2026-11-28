@@ -142,6 +142,84 @@ app.post('/api/deploy/carry-back', async (req, res) => {
     } catch (e) { fail(res, e) }
 })
 
+// Review's "View change": the two versions of one object that the pull will turn
+// into each other — the target's live file on the left, the release's file on the
+// right. Read-only: it reads Git and writes nothing.
+app.get('/api/deploy/git/object-diff', async (req, res) => {
+    try {
+        const { target, type, name, parent, releaseCommit } = req.query
+        if (!target || !type || !name || !releaseCommit) {
+            return res.status(400).json({ error: 'target, type, name and releaseCommit are required' })
+        }
+        const fs = require('fs')
+        const os = require('os')
+        const path = require('path')
+        const { git, authUrl } = require('../core/git-repo')
+        const { makeClient } = require('../core/adapter-registry')
+        const { describeDimensionDiff, dimensionSummaryLines } = require('../shared/dimension-diff.cjs')
+        const token = _GITOK()
+        const gitUser = _GI().user()
+
+        const repoUrl = (await makeClient(target, req.ideToken).post('GitStatus', { Username: gitUser, Password: token }))?.URL
+        if (!repoUrl) return res.status(409).json({ error: `${target} is not linked to a repository.` })
+
+        const ask = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const parentAsk = String(parent ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const patterns = {
+            dimension: [new RegExp(`^dimensions/${ask}\\.json$`, 'i'), new RegExp(`^dimensions/${ask}\\.hierarchies/[^/]+\\.json$`, 'i')],
+            rules: [new RegExp(`^cubes/${ask}\\.rules$`, 'i')],
+            cube: [new RegExp(`^cubes/${ask}\\.json$`, 'i')],
+            process: [new RegExp(`^processes/${ask}\\.(json|ti)$`, 'i')],
+            subset: parentAsk ? [new RegExp(`^dimensions/${parentAsk}\\.hierarchies/[^/]+\\.subsets/${ask}\\.json$`, 'i')] : [],
+            view: parentAsk ? [new RegExp(`^cubes/${parentAsk}\\.views/${ask}\\.(json|mdx)$`, 'i')] : [],
+        }[String(type).toLowerCase()]
+        if (!patterns?.length) return res.status(400).json({ error: `cannot diff a ${type}` })
+
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tm1objdiff-'))
+        try {
+            git(work, 'init', '-q')
+            git(work, 'remote', 'add', 'origin', authUrl(repoUrl, gitUser, token))
+            git(work, 'fetch', '-q', 'origin', '+refs/heads/*:refs/remotes/origin/*')
+            const liveRef = `origin/live-${target}`
+            const show = (ref, file) => { try { return git(work, 'show', `${ref}:${file}`) } catch { return null } }
+            const list = (ref) => { try { return git(work, 'ls-tree', '-r', '--name-only', ref).split('\n').filter(Boolean) } catch { return [] } }
+
+            const liveFiles = list(liveRef)
+            const relFiles = list(releaseCommit)
+            const all = [...new Set([...liveFiles, ...relFiles])]
+                .filter(f => patterns.some(re => re.test(f)))
+                .sort()
+            if (!all.length) return res.status(404).json({ error: `no file for ${type} ${name} in either the target or the release` })
+
+            const files = all.map(f => ({ path: f, before: show(liveRef, f), after: show(releaseCommit, f) }))
+            const first = files[0]
+
+            let summary = []
+            if (String(type).toLowerCase() === 'dimension') {
+                for (const f of files.filter(x => /\.hierarchies\//i.test(x.path))) {
+                    const d = describeDimensionDiff(f.before, f.after)
+                    const lines = dimensionSummaryLines(d)
+                    const hier = f.path.split('/').pop().replace(/\.json$/i, '')
+                    for (const line of lines) summary.push(`${hier}: ${line}`)
+                }
+            }
+            res.json({
+                target, type, name, parent: parent ?? null,
+                releaseCommit,
+                files,
+                // Kept for callers that only want one pair.
+                before: first?.before ?? null,
+                after: first?.after ?? null,
+                notOnTarget: files.every(f => f.before == null),
+                removed: files.every(f => f.after == null),
+                summary,
+            })
+        } finally {
+            fs.rmSync(work, { recursive: true, force: true })
+        }
+    } catch (e) { fail(res, e) }
+})
+
 app.post('/api/deploy/git/execute', async (req, res) => {
     try {
         // Not gated by read-only: a recorded approval (enforced inside execute(),
@@ -529,7 +607,11 @@ app.post('/api/git/drift', async (req, res) => {
         const { driftCheck } = require('../core/git-drift')
         const server = req.body?.server ?? req.query.server
         if (!server) return res.status(400).json({ error: 'server required' })
-        res.json(await driftCheck(server, { token: _GITOK(), ideToken: req.ideToken }))
+        const d = await driftCheck(server, { token: _GITOK(), ideToken: req.ideToken })
+        // Sorted by the same rule Check PROD uses, so the two screens never disagree
+        // about what stops a deploy and what the release keeps.
+        const { classifyDrift } = require('../core/pre-deploy')
+        res.json({ ...d, classified: classifyDrift(d?.entries ?? []) })
     } catch (e) { res.status(500).json({ error: e.message }) }
 })
 
@@ -779,6 +861,31 @@ app.get('/api/deploy/git/history', async (req, res) => {
         })
         res.json({ target, deploy: state, approvals: enriched })
     } catch (e) { res.status(500).json({ error: e.message }) }
+})
+
+// "Which deploys shipped this object?" Read-only: it scans the deploy records
+// already kept for the target (model copy first, local fallback).
+app.get('/api/deploy/history/search', async (req, res) => {
+    try {
+        const target = req.query.target
+        const q = String(req.query.q ?? '').trim()
+        if (!target) return res.status(400).json({ error: 'target required' })
+        if (q.length < 2) return res.status(400).json({ error: 'Type at least two characters to search.' })
+        const { list, matchByObject } = require('../core/deploy-records')
+        const records = await list(target, { ideToken: req.ideToken })
+        const hits = matchByObject(records, q, { type: req.query.type ?? null })
+        res.json({
+            target, q, count: hits.length,
+            results: hits.map(r => ({
+                commit: r.commit ?? null,
+                at: r.at ?? null,
+                outcome: r.outcome ?? null,
+                changeSet: r.changeSet ?? null,
+                approval: r.approval ?? null,
+                matched: r.matched ?? [],
+            })),
+        })
+    } catch (e) { fail(res, e) }
 })
 
 // ── Deploy reports ──────────────────────────────────────────────────────────

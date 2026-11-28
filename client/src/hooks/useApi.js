@@ -733,6 +733,24 @@ export const useChangeSetSummary = (server) => {
   const sessions = query.data ?? []
   return { ...query, sessions, ready: readyToRelease(sessions), inProgress: inProgress(sessions) }
 }
+// History's object search: every deploy record for a target that shipped an
+// object whose name or type matches. Read-only; two characters minimum.
+export const useDeployObjectSearch = (target, q) => useQuery({
+  queryKey: ['deploy-object-search', target, q],
+  queryFn: () => get(`/api/deploy/history/search?target=${enc(target)}&q=${enc(q)}`),
+  enabled: !!(target && String(q ?? '').trim().length >= 2),
+  staleTime: 0,
+})
+
+// A target's deploy records, newest first (GET /api/deploy/records). Admin's
+// restore card lists them so the backup is picked from a real deploy, not typed.
+export const useDeployRecords = (target) => useQuery({
+  queryKey: ['deploy-records', target],
+  queryFn: () => get(`/api/deploy/records?target=${enc(target)}`),
+  enabled: !!target,
+  staleTime: 10_000,
+})
+
 export const useWorkSessionLog     = (sessionId) => useQuery({ queryKey: ['work-session-log', sessionId], queryFn: () => get(`/api/sessions/${enc(sessionId)}/log`), enabled: !!sessionId, staleTime: 0 })
 export const useWorkSessionLogVerbose = (sessionId) => useQuery({ queryKey: ['work-session-log-verbose', sessionId], queryFn: () => get(`/api/sessions/${enc(sessionId)}/log/verbose`), enabled: !!sessionId, staleTime: 0 })
 export const useStartWorkSession   = () => { const qc = useQueryClient(); return useMutation({ mutationFn: (body) => post('/api/sessions/start', body), onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['work-session-active', v.server] }); qc.invalidateQueries({ queryKey: ['work-sessions', v.server] }) } }) }

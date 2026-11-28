@@ -20,7 +20,8 @@ app.post('/api/cube', async (req, res) => {
         if (!gateWrite(res, server)) return
         const client = makeClient(server, req.ideToken)
         await client.createCube(name.trim(), dims)
-        const { hasSession } = cl.writeLog({ server, action: 'CUBE_CREATED', objectType: 'cube', objectName: name.trim(), user: req.user })
+        const { hasSession } = cl.writeLog({ server, action: 'CUBE_CREATED', objectType: 'cube', objectName: name.trim(), user: req.user,
+            afterState: { cube: name.trim(), dimensions: dims } })
         res.json({ ok: true, noSession: !hasSession })
     } catch (e) {
         console.error('[view/save] error:', e.message, 'data:', JSON.stringify(e.response?.data).slice(0, 300))
@@ -33,7 +34,8 @@ app.delete('/api/cube', async (req, res) => {
         if (!gateWrite(res, req.query.server)) return
         const client = makeClient(req.query.server, req.ideToken)
         await client.deleteCube(req.query.name)
-        const { hasSession } = cl.writeLog({ server: req.query.server, action: 'CUBE_DELETED', objectType: 'cube', objectName: req.query.name, user: req.user })
+        const { hasSession } = cl.writeLog({ server: req.query.server, action: 'CUBE_DELETED', objectType: 'cube', objectName: req.query.name, user: req.user,
+            beforeState: { cube: req.query.name } })
         res.json({ ok: true, noSession: !hasSession })
     } catch (e) { res.status(500).json({ error: e.message }) }
 })

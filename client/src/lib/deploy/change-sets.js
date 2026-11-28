@@ -82,7 +82,7 @@ export function whereDeployed(s) {
   const rows = (Array.isArray(s?.deploys) ? s.deploys : [])
     .filter(d => d.status === 'complete' || d.status === 'incomplete')
   if (!rows.length) return null
-  return rows.map(d => `Deployed to ${d.target}${d.status === 'incomplete' ? ' (incomplete)' : ''} ${shortDate(d.deployed_at)}`).join(' · ')
+  return rows.map(d => `on ${d.target}${d.status === 'incomplete' ? ' (incomplete)' : ''} ${shortDate(d.deployed_at)}`).join(' · ')
 }
 
 function shortDate(iso) {

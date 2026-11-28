@@ -108,24 +108,30 @@ export default function GitSetup({ server, onClose, embedded = false }) {
           {error && <p className="text-xs text-red-600 border border-red-600/40 rounded px-3 py-2">{error}</p>}
           {statusError && <p className="text-xs text-red-600 border border-red-600/40 rounded px-3 py-2">{statusError}</p>}
 
-          {!status?.linked && !statusError && (
-            <details className="border border-border rounded-md bg-muted/20">
-              <summary className="px-3 py-2 text-xs font-semibold cursor-pointer select-none">Full steps — how this works</summary>
-              <div className="px-3 pb-3 pt-1 space-y-2 text-[11px] text-muted-foreground leading-relaxed">
-                <p><span className="text-foreground">Before you start, have:</span></p>
-                <p>· An existing empty GitHub repo for THIS model (one repo per model — its DEV, TEST and PROD servers all link to the same repo, as different deployments). The tool links existing repos; it can't create one.</p>
-                <p>· A GitHub <span className="text-foreground">fine-grained personal access token</span> with <span className="text-foreground">Contents: Read &amp; write</span> on that repo (Settings → Developer settings → Fine-grained tokens).</p>
-                <p className="text-foreground">Then, in order:</p>
-                <p>1. <span className="text-foreground">Repository</span> — paste the repo's <span className="font-mono">…/your-for-model.git</span> URL.</p>
-                <p>2. <span className="text-foreground">What is this server</span> — DEV (builds &amp; pushes to the repo) · TEST or PROD (writes its own objects into Git as Last Deployed; nothing is pulled onto it).</p>
-                <p>3. <span className="text-foreground">Token</span> — paste it. It is stored only on this server — never shown, logged or sent back. You'll see <span className="text-emerald-700">token set ✓</span>.</p>
-                <p>4. <span className="text-foreground">Check readiness</span> — must pass before linking (view/set/member-name problems would break the pull).</p>
-                <p>5. <span className="text-foreground">Link to repo (GitInit)</span> — ties this server to the repo as its deployment.</p>
-                <p>6. <span className="text-foreground">First move</span> — DEV: <span className="text-foreground">Start DEV</span> (the server writes <span className="font-mono">dev</span>, the IDE writes <span className="font-mono">attrs-{server}</span>). TEST/PROD: <span className="text-foreground">the server writes its own copy</span> (Start TEST/PROD). Nothing is pulled onto either server.</p>
-                <p>Already-linked servers (like DEV/PROD here) skip all of this — this screen just shows their link.</p>
+          <details className="border border-border rounded-md bg-muted/20">
+            <summary className="px-3 py-2 text-xs font-semibold cursor-pointer select-none">Full steps — how this works</summary>
+            <div className="px-3 pb-3 pt-1 space-y-2 text-[11px] text-muted-foreground leading-relaxed">
+                <p><span className="text-foreground">What this screen is for.</span> One repository per model. Its DEV, TEST and PROD servers all link to the same repository, each as a different deployment, and linking is done once per server. After that the link is what the deploy screens use.</p>
+                <p><span className="text-foreground">Before you start.</span> An existing, empty GitHub repository — the token used here cannot create one. And a fine-grained personal access token with <span className="text-foreground">Contents: Read &amp; write</span> on that repository.</p>
+                <p className="text-foreground">Linking, in order:</p>
+                <p>1. <span className="text-foreground">The repository</span> — paste its <span className="font-mono">.git</span> URL.</p>
+                <p>2. <span className="text-foreground">What is this server</span> — DEV builds and pushes to <span className="font-mono">dev</span>; TEST and PROD write their own objects into Git, and nothing is pulled onto them.</p>
+                <p>3. <span className="text-foreground">The token</span> — stored only on this server, never shown, logged or sent back. <span className="text-emerald-700">token set ✓</span> when saved. A <span className="font-mono">TM1_GIT_TOKEN</span> in <span className="font-mono">.env</span> wins over a saved token.</p>
+                <p>4. <span className="text-foreground">Check and link</span> — <span className="text-foreground">Check readiness</span> must pass: a view, subset or member name that would not survive the round trip blocks the link. <span className="text-foreground">Link to repo (GitInit)</span> ties {server} to the repository as its deployment.</p>
+                <p>5. <span className="text-foreground">First move</span> — DEV: <span className="text-foreground">Start DEV</span> writes the server's own objects to <span className="font-mono">dev</span> and the IDE writes <span className="font-mono">attrs-{server}</span>. TEST or PROD: <span className="text-foreground">Start {deployment}</span> writes its own copy as <span className="text-foreground">{deployment} Last Deployed</span>. Either way, nothing is put onto {server}.</p>
+                <p className="text-foreground">On a server that is already linked:</p>
+                <p>· <span className="text-foreground">Check readiness</span> — the same scan without linking, to see whether a view or subset would break a pull.</p>
+                <p>· <span className="text-foreground">Commit current state (no change set)</span> — writes the whole model of {server} into the repository outside any change set, for a server that was copied or replaced and the repository has to match. Later reviews show it as outside a change set. Not offered on PROD.</p>
+                <p>· <span className="text-foreground">Link to a different repo</span> — moves {server} to another repository. Refused while a closed change set is still waiting to deploy, because that work would be stranded. The old repository stays as the archive.</p>
+                <p>· <span className="text-foreground">Write attributes</span> — the amber card, shown when {server} is linked but has no <span className="font-mono">attrs-{server}</span> branch. TM1 never exports attributes, so without that branch the first close has no attribute baseline.</p>
+                <p className="text-foreground">The branches:</p>
+                <p>· <span className="font-mono">dev</span> — DEV's model, written every time a change set closes; the commit a release is built on.</p>
+                <p>· <span className="font-mono">release-&lt;target&gt;</span> — the one commit the target pulls: its own copy plus one change set, rebuilt each time a release is built.</p>
+                <p>· <span className="font-mono">live-&lt;target&gt;</span> — the target's own snapshot, written by the target at every check; how drift is measured.</p>
+                <p>· <span className="font-mono">attrs-&lt;target&gt;</span> — attribute values, kept separately because TM1's Git export leaves them out.</p>
+                <p>A linked server shows its link at the top and skips the form. This panel stays open to the same steps whenever the server is added or moved.</p>
               </div>
-            </details>
-          )}
+          </details>
 
           {status?.linked && !showLinkForm ? (
             <div className="space-y-4">

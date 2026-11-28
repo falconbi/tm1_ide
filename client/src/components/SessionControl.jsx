@@ -6,16 +6,37 @@ import { useStore } from '@/store'
 import { useActiveWorkSession, useStartWorkSession } from '@/hooks/useApi'
 import ChangeLogPanel from '@/components/ChangeLogPanel'
 
-function StartModal({ server, onClose, onStart }) {
+function StartModal({ server, active, onClose, onStart }) {
   const [name, setName] = useState('')
+  const [error, setError] = useState(null)
   const start    = useStartWorkSession()
   const username = useStore(s => s.username)
 
   const handleStart = async () => {
     if (!name.trim()) return
-    await start.mutateAsync({ name: name.trim(), server, user: username })
-    onStart?.()
-    onClose()
+    setError(null)
+    try {
+      await start.mutateAsync({ name: name.trim(), server, user: username })
+      onStart?.()
+      onClose()
+    } catch (e) { setError(e.message) }
+  }
+
+  // One open set per person per server: a second one would capture nothing, so
+  // the form is replaced by the reason until the open one is closed or retired.
+  if (active) {
+    return (
+      <div className="absolute top-10 right-0 w-72 bg-popover border border-border rounded-lg shadow-xl z-[60] p-3">
+        <div className="text-xs font-semibold mb-2">Start Change Set</div>
+        <p className="text-[11px] text-muted-foreground">
+          <span className="text-foreground font-medium">{active.name}</span> is already open on {server}.
+          Close or retire it before starting another — a second open set would record nothing.
+        </p>
+        <div className="flex gap-1.5 justify-end mt-2">
+          <button onClick={onClose} className="px-2.5 py-1 text-xs rounded border border-border text-muted-foreground hover:bg-muted">Close</button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -29,6 +50,7 @@ function StartModal({ server, onClose, onStart }) {
         placeholder="e.g. budget-fix, q1-load…"
         className="w-full bg-muted border border-border rounded px-2 py-1 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-ring mb-2"
       />
+      {error && <p className="text-[11px] text-red-600 mb-2">{error}</p>}
       <div className="flex gap-1.5 justify-end">
         <button onClick={onClose} className="px-2.5 py-1 text-xs rounded border border-border text-muted-foreground hover:bg-muted">Cancel</button>
         <button onClick={handleStart} disabled={!name.trim() || start.isPending}
@@ -120,7 +142,7 @@ export default function SessionControl({ deploy = null }) {
         </span>
       </button>
 
-      {showModal && <StartModal server={server} onClose={() => setShowModal(false)} onStart={() => setShowLog(true)} />}
+      {showModal && <StartModal server={server} active={activeSession} onClose={() => setShowModal(false)} onStart={() => setShowLog(true)} />}
       {/* New closes the list first: both surfaces are anchored to this button and
           share its space, and the panel (also z-50, rendered later) would paint
           over the form and make Cancel/Start unclickable. */}

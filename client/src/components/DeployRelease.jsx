@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Rocket, Inbox, RefreshCw } from 'lucide-react'
-import { useChangeSetSummary, useServers } from '@/hooks/useApi'
+import { useChangeSetSummary, useServers, useWorkSessionLog } from '@/hooks/useApi'
 import { useStore } from '@/store'
 import { readyForTarget, whereDeployed } from '@/lib/deploy/change-sets'
 import { request, authHeader } from '@/lib/api'
+import DiffViewerModal from '@/components/DiffViewerModal'
 
 // The deploy itself belongs in the Deploy tab. Before this, the only way in was
 // the header's Change Sets panel, and the Deploy tab listed eight things about
@@ -16,10 +17,13 @@ import { request, authHeader } from '@/lib/api'
 
 export default function DeployRelease({ server }) {
   const openShip = useStore(s => s.openShip)
+  const openDeployReport = useStore(s => s.openDeployReport)
   const { sessions, inProgress: open } = useChangeSetSummary(server)
   const { data: serversData } = useServers()
   const targets = (serversData?.value ?? serversData ?? []).map(s => s?.name ?? s).filter(n => n && n !== server)
   const [target, setTarget] = useState('')
+  const [openId, setOpenId] = useState(null)   // whose changes are expanded
+  const [diffEntry, setDiffEntry] = useState(null)
   // No default target. Defaulting to the first other server opened a sign-in
   // prompt for an unrelated server just by visiting Deploy; the choice is explicit.
   const chosen = target
@@ -44,27 +48,27 @@ export default function DeployRelease({ server }) {
   return (
     <div className="flex-1 overflow-auto p-6">
       <div className="max-w-3xl mx-auto flex flex-col gap-4">
-        <div>
-          <h2 className="text-sm font-semibold mb-1">Ready to deploy</h2>
-          <p className="text-xs text-muted-foreground">
-            Change sets on {server} that can be deployed. One action, two phases.
-          </p>
-          <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-            <li><span className="text-foreground font-medium">Pre-deploy</span> — Check PROD · Tests &amp; close · Build release · Review</li>
-            <li><span className="text-foreground font-medium">Deploy</span> — approve · idle check · Save Data · backup · send · verify</li>
-          </ul>
-          <div className="flex items-center gap-2 mt-2">
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold">Ready to deploy</h2>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              One change set to one target. Pre-deploy checks and builds it; nothing is sent until you approve.
+            </p>
+          </div>
+          {/* The target decides the list, so it sits with the title — not below
+              two paragraphs of explanation where it reads as an afterthought. */}
+          <div className="flex items-center gap-2 shrink-0">
             <span className="text-xs text-muted-foreground">Ready for</span>
-            <select value={chosen} onChange={e => setTarget(e.target.value)} className="bg-muted border border-border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring">
+            <select
+              value={chosen}
+              onChange={e => setTarget(e.target.value)}
+              className="bg-muted border border-border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+            >
               <option value="">Select the target…</option>
               {targets.map(t => <option key={t} value={t} className="bg-background">{t}</option>)}
               {targets.length === 0 && <option value="">(no other servers)</option>}
             </select>
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground/80">
-            Only this change set goes; nothing else from {server}. Review stops for element
-            loss and element type changes before anything is sent.
-          </p>
         </div>
 
         {cycle && (
@@ -133,28 +137,92 @@ export default function DeployRelease({ server }) {
         {ready.map(s => {
           let tests = null
           try { tests = s.close_tests ? JSON.parse(s.close_tests) : null } catch { /* malformed → show as none */ }
+          const lastDeploy = (s.deploys ?? []).find(d => d.status === 'complete' || d.status === 'incomplete') ?? null
+          const showing = openId === s.id
           return (
-            <div key={s.id} className="border border-border rounded-lg p-3 flex items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium truncate">{s.name}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {s.entry_count} change{s.entry_count !== 1 ? 's' : ''}
-                  {s.user ? ` · ${s.user}` : ''}
-                  {tests ? ` · tests ${tests.passed}/${tests.total}` : ' · no tests recorded'}
-                  {s.commit_ref ? <span className="font-mono text-muted-foreground/70"> · {String(s.commit_ref).slice(0, 8)}</span> : null}
-                  {whereDeployed(s) ? <span className="block text-muted-foreground/80">{whereDeployed(s)} — waiting for {chosen || 'a target'}</span> : null}
-                </p>
+            <div key={s.id} className="border border-border rounded-lg">
+              <div className="p-3 flex items-start gap-3">
+                {/* A div, not a button: the Report link sits inside it, and a
+                    button inside a button is invalid and swallows the click. */}
+                <div
+                  onClick={() => setOpenId(id => id === s.id ? null : s.id)}
+                  className="min-w-0 flex-1 text-left cursor-pointer"
+                  title={showing ? 'Hide what changed' : 'Show what changed'}
+                >
+                  <p className="text-xs font-medium truncate">
+                    {showing ? '▾' : '▸'} {s.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {s.entry_count} change{s.entry_count !== 1 ? 's' : ''}
+                    {s.user ? ` · ${s.user}` : ''}
+                    {s.closed_at ? ` · closed ${shortDay(s.closed_at)}` : ''}
+                    {tests ? ` · tests ${tests.passed}/${tests.total}` : ' · no tests recorded'}
+                    {s.commit_ref ? <span className="font-mono text-muted-foreground/70"> · {String(s.commit_ref).slice(0, 8)}</span> : null}
+                  </p>
+                  {(whereDeployed(s) || lastDeploy) && (
+                    <p className="text-[11px] text-muted-foreground/80 flex items-center gap-2 flex-wrap">
+                      {whereDeployed(s) && <span>{whereDeployed(s)} — waiting for {chosen || 'a target'}</span>}
+                      {lastDeploy && (
+                        <button
+                          onClick={e => { e.stopPropagation(); openDeployReport({ target: lastDeploy.target, commit: lastDeploy.release_commit }) }}
+                          className="underline underline-offset-2 decoration-border hover:decoration-foreground"
+                          title={`Deploy report for ${lastDeploy.target}`}
+                        >Report</button>
+                      )}
+                    </p>
+                  )}
+                </div>
+                <button
+                  onClick={() => openShip(s, chosen || null)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-emerald-700 text-white hover:bg-emerald-600 transition-colors shrink-0"
+                >
+                  <Rocket size={12} /> Deploy…
+                </button>
               </div>
-              <button
-                onClick={() => openShip(s, chosen || null)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-emerald-700 text-white hover:bg-emerald-600 transition-colors shrink-0"
-              >
-                <Rocket size={12} /> Deploy…
-              </button>
+              {showing && <SessionChanges sessionId={s.id} server={server} onDiff={setDiffEntry} />}
             </div>
           )
         })}
       </div>
+
+      {diffEntry && <DiffViewerModal entry={diffEntry} onClose={() => setDiffEntry(null)} />}
     </div>
   )
+}
+
+// What the set actually did, read from its own log: one line per object, with
+// the same diff the Change Sets panel offers. Lazy — only fetched when opened.
+function SessionChanges({ sessionId, server, onDiff }) {
+  const { data, isFetching, error } = useWorkSessionLog(sessionId)
+  const entries = (data ?? []).filter(e => e.object_type !== 'process-run')
+  return (
+    <div className="border-t border-border/40 bg-muted/10">
+      {isFetching && <p className="px-3 py-2 text-[11px] text-muted-foreground">Reading the set…</p>}
+      {error && <p className="px-3 py-2 text-[11px] text-red-600">{error.message}</p>}
+      {!isFetching && !error && entries.length === 0 && (
+        <p className="px-3 py-2 text-[11px] text-muted-foreground italic">No recorded changes.</p>
+      )}
+      {entries.map(e => {
+        const hasDiff = !!(e.before_state || e.after_state)
+        return (
+          <div key={e.id} className="flex items-baseline gap-2 px-3 py-1 text-[11px]">
+            <span className="text-muted-foreground w-36 shrink-0 truncate">{String(e.action ?? '').replace(/_/g, ' ').toLowerCase()}</span>
+            <span className="font-mono truncate">{e.object_name}{e.detail ? ` · ${e.detail}` : ''}</span>
+            <span className="ml-auto shrink-0">
+              {hasDiff ? (
+                <button
+                  onClick={() => onDiff(e)}
+                  className="underline underline-offset-2 decoration-border hover:decoration-foreground text-muted-foreground hover:text-foreground"
+                >View change</button>
+              ) : <span className="text-muted-foreground/40">no diff</span>}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function shortDay(iso) {
+  try { return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) } catch { return iso ?? '' }
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { History, FileCode2, GitCompare, Activity, GitBranch, HelpCircle, Rocket, RefreshCw, ServerCog } from 'lucide-react'
+import { History, FileCode2, GitCompare, Activity, GitBranch, HelpCircle, Rocket, RefreshCw, ServerCog, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { useChangeSetSummary, useServerLogins } from '@/hooks/useApi'
@@ -21,11 +21,11 @@ const NAV = [
   { id: 'health',    label: 'Model health', icon: Activity, title: 'Run the model tests and check readiness' },
   { id: 'sync',      label: 'Sync DEV',      icon: RefreshCw, title: 'Bring PROD\'s own changes onto DEV, separately from a deploy' },
   { id: 'setup',     label: 'GitHub setup', icon: GitBranch, title: 'Link a server to a GitHub repository' },
-  { id: 'admin',     label: 'Admin',         icon: ServerCog, title: 'Re-clone TEST, start again, or prepare DEV for restore' },
+  { id: 'admin',     label: 'Admin',         icon: ServerCog, title: 'Record a restore from backup, re-clone TEST, start again, or prepare DEV for restore' },
 ]
 
-export default function DeployTab() {
-  const { server } = useStore()
+export default function DeployTab({ tabId }) {
+  const { server, closeTab } = useStore()
   const [view, setView] = useState(() => useStore.getState().deployView ?? 'release')
   const [showHelp, setShowHelp] = useState(false)
   const deployView = useStore(s => s.deployView)
@@ -61,6 +61,17 @@ export default function DeployTab() {
         >
           <HelpCircle size={13} />
         </button>
+        {tabId && (
+          // Close from the header: the tab bar can be off-screen in a tall pane.
+          <button
+            onClick={() => closeTab(tabId)}
+            className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            title="Close this tab"
+            aria-label="Close this tab"
+          >
+            <X size={13} />
+          </button>
+        )}
       </div>
       <HelpPanel open={showHelp} onClose={() => setShowHelp(false)} area="deploy" />
 

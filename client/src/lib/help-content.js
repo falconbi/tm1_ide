@@ -196,15 +196,15 @@ export const HELP_CONTENT = {
     sections: [
       {
         heading: 'One place',
-        body: '**Change sets** in the header is the single entry point. It shows the current set and previous/deployed sets, and **New** starts another.',
+        body: '**Change sets** in the header is the single entry point. It shows the open set, the closed ones waiting for a target, and the deployed ones; **New** starts another.',
       },
       {
         heading: 'Personal, one at a time',
-        body: 'A change set is personal while open: one open set per person, per server. Every save must belong to an open set; if none is open, the IDE asks you to name one. Releases carry one closed set at a time. **Catch-up** is the admin-only exception that can carry several.',
+        body: 'A set is personal: one open set per person, per server. Starting a second one while one is open is refused by name — a second set would record nothing, because every save goes to the newest open set. Two people can each have their own open set on the same DEV.',
       },
       {
         heading: 'Review and note',
-        body: 'Open a set to see its report grouped by cube, dimension and process, with **Diff** on each entry. The note field records why the work exists. Closing records the test result and the exact entries that will ship.',
+        body: 'Open a set to see its changes grouped by object, with **View change** on each entry showing that object before and after. The note records why the work exists. **Close** runs the model tests and records the result, then DEV writes its model into Git as one commit (the DEV After Close commit).',
       },
       {
         heading: 'Two people, same object',
@@ -212,16 +212,19 @@ export const HELP_CONTENT = {
       },
       {
         heading: 'Deploy',
-        body: 'Click **Deploy** on the set row — that is the only way to start the wizard. An open set starts at Test/Close; a closed set starts at Commit. The rest is Commit → Build → Review → Approve → Deploy → Verify.',
+        body: "Deploy is its own tab, and a single set can go to more than one target — each target gets its own release and its own approval. Start at **Deploy → Ready to deploy**, choose the target in **Ready for**, and open the set. An open set first runs **Tests & close**; a closed set skips that and starts at Check (three steps, not four).",
+      },
+      {
+        heading: 'After the deploy',
+        body: 'The deploy finishes as **Awaiting sign-off**. On the set row, **I tested this on <target>** records who used it and when. That sign-off is part of the record, with the approval and the report.',
       },
       {
         heading: 'Statuses',
-        body: 'Open, closed, deployed, covered by an older whole-server release, or phantom (empty, history only). **Resume** is only for a closed, undeployed, non-catch-up set.',
+        body: 'Open, closed and waiting, deployed, retired (never ships), or carried by an older whole-server release. **Resume** only works for a closed, undeployed, non-retired set, and is refused while another set is open.',
       },
     ],
     docs: [
-      { label: 'Shipping a TM1 change', href: 'https://falconbi.github.io/articles/shipping-tm1-changes/' },
-      { label: 'Governed TM1 deploys', href: 'https://falconbi.github.io/articles/governed-tm1-deploys/' },
+      { label: 'How TM1 deploys work', href: 'https://falconbi.github.io/articles/how-tm1-deploys-work/' },
     ],
   },
 
@@ -229,96 +232,88 @@ export const HELP_CONTENT = {
     title: 'Deploy',
     sections: [
       {
-        heading: 'Start here',
-        body: 'Open **Deploy → Ready to deploy**, choose the target in **Ready for**, then open the change set. A closed set goes straight to Build. An open one runs **Tests & close** first.',
+        heading: 'The menu',
+        body: '**Ready to deploy** is the queue, filtered by target. **History** is the record of every deploy. **Lenses** ships the web screens built on the model. **Drift** asks whether the target changed since its last deploy. **Model health** runs the model checks and readiness scan. **Sync DEV** copies the target\'s own changes back to DEV. **GitHub setup** links a server to its repository. **Admin** holds the resets and the restore record.',
+      },
+      {
+        heading: 'Ready to deploy',
+        body: 'The top panel is sets still open; the bottom is closed sets waiting for a target, each showing its tests and the DEV After Close commit the release will be built from. Choose the target in **Ready for** — a set already on TEST is still listed for PROD.',
       },
       {
         heading: 'Pre-deploy is read-only',
-        body: '**Check PROD** asks three questions: is the target idle, has it changed since the last deploy, and what does it have that DEV does not. Nothing is written to PROD or DEV.',
+        body: 'Four steps, and nothing on the target changes during any of them. **Check** asks: is the target idle, has it changed since the last deploy, what does it have that DEV does not. **Tests & close** runs the logic checks and closes the set (skipped for an already-closed set). **Build release** makes the one commit. **Review** is the plan.',
       },
       {
-        heading: 'Tests & close',
-        body: "The model's **logic** tests run on DEV. A **block** test stops the close — fix it, or set it to **warn** if it is only advice. On success DEV is saved to Git (the DEV After Close commit) and Build Release uses that commit.",
+        heading: 'Build release',
+        body: "A release is the target's current copy of the objects this set touches, plus only this set's recorded changes. Code — rules, processes, cube structures — comes from DEV. The target's own additions are kept and listed under **From <target>**. Build stops when another change set shares a rule, process, cube, view or subset with this one, and names it.",
       },
       {
-        heading: 'Build & Review',
-        body: "A release is the target's **current state plus this change set**. The target's own additions are kept. **Review** shows what changes and asks you to confirm any elements the release removes. **Rebuild** only if the target changed after the build.",
+        heading: 'Review',
+        body: 'Review compares the release with the target as it is now: deletes, changes, and the plan object by object. **View change** on any object shows the target\'s file against the release\'s — for a dimension, in words: elements added, removed, links and weights. It stops and asks for an explicit yes when the release would remove elements or change an element\'s type, because TM1 clears the values stored against a leaf that becomes a consolidation.',
       },
       {
         heading: 'Deploy',
-        body: 'Approve, Save Data, take the backup (`}IDE.Backup`), pull, verify. One change set goes to one target at a time. After the pull, logic checks run on the target; data quality is not part of a deploy.',
+        body: 'The approval is a tick bound to that release commit — a rebuilt release must be approved again. Then, in order: idle check, deploy lock, drift check, **Save Data**, **}IDE.Backup** zips the data folder beside it, the target pulls the release (all or nothing), the IDE writes recorded attribute values, applies subsets and views, runs deletes in dependency order, restores the target\'s chore switches, reprocesses feeders of changed cubes, and verifies every object landed.',
       },
       {
-        heading: 'When DEV and PROD differ',
-        body: "**PROD's own changes are kept. A deploy never deletes anything on PROD unless you recorded that deletion on DEV in a change set.**",
+        heading: 'After it',
+        body: '**Done — <target> is up to date**, then the target\'s own logic checks. The deploy then sits at **Awaiting sign-off** until someone signs it on the set row. The report — approval, commits, checks, drift, every element removed, the backup — is written into the target under `Applications/Governance`, so any IDE pointed at that server sees the same record.',
+      },
+      {
+        heading: 'When DEV and the target differ',
+        body: "**The target's own changes are kept.** A rule, a process or a cube structure changed on the target stops the next deploy: code goes through DEV. Data is carried, because the release starts from the target's own copy.",
         table: {
           columns: ['What you see', 'What it means', 'What you do'],
           rows: [
-            ['PROD has an element, subset or view DEV does not', 'The deploy keeps it', 'Nothing — it stays. Sync DEV if DEV needs it. To remove it from PROD, delete it on DEV in a change set and confirm at Review.'],
-            ['DEV has something PROD does not', 'That is your change', 'Build → Review → Deploy.'],
-            ['Both changed the same thing differently', 'A conflict; there is no default', "Take PROD's (Sync DEV) or keep DEV's (the deploy carries DEV's version)."],
-            ['PROD removed something DEV still has', 'The target deleted it', 'Delete it on DEV too (recorded), or keep it — the next deploy restores it on PROD.'],
-            ['PROD changed a rule or process', 'Edited by hand on PROD', "Carry-back: copy PROD's version to DEV, then deploy."],
-            ['PROD changed a cube structure', 'A deploy must not guess', 'Make the change on DEV in a change set, then deploy it first.'],
-            ['PROD changed a dimension this set touches', 'Normal', 'Rebuild the release after a fresh check. Additions are kept; removals are confirmed at Review.'],
-            ['PROD changed a dimension this set does not touch', 'The pull skips it', 'Leave it; PROD keeps it.'],
-            ['PROD changed a chore schedule', 'Kept', 'Sync copies the schedule to DEV, with the chore switched off.'],
+            ['The target has an element, subset or view DEV does not', 'The deploy keeps it', 'Nothing — it stays, and Build lists it under From <target>. Sync DEV if DEV needs it.'],
+            ['DEV has something the target does not', 'That is your change', 'Build → Review → Deploy.'],
+            ['Both changed the same thing differently', 'A conflict; there is no default', "Take the target's (Sync DEV) or keep DEV's (the deploy carries DEV's version)."],
+            ['The target changed a rule or process', 'Edited by hand on the target', 'Carry it back to DEV, close that as a change set, deploy it.'],
+            ['The target changed a cube structure', 'A deploy must not guess', 'Make the change on DEV in a change set, then deploy it.'],
+            ['The target changed a chore schedule', 'Offered', 'A set that changed the same chore stops the release; otherwise the target keeps its schedule and switches.'],
+            ['The target changed a subset or view the set owns', 'Conflict', 'The deploy refuses rather than guessing which version wins.'],
           ],
         },
       },
       {
         heading: 'Sync DEV',
-        body: "Copies PROD's own changes onto DEV in a separate `sync` set that is never deployed. Only when DEV has no open change set — it writes to DEV and would move the data under work in progress.",
+        body: "Copies the target's own changes onto DEV in a separate `sync` set that is never deployed. Refused while any change set is open on DEV. A copied chore lands switched off.",
+      },
+      {
+        heading: 'Recovery',
+        body: '**Admin → A deploy went wrong and the target was restored.** Restore the data folder on the server, then record which backup: the IDE moves the release branch, the deploy note and the attributes to that backup\'s tag, marks the deploy reverted, and the set returns to waiting. **Admin → Prepare DEV for restore** refuses while any set is open, because the restore would lose it.',
       },
     ],
     docs: [
-      { label: 'Shipping a TM1 change', href: 'https://falconbi.github.io/articles/shipping-tm1-changes/' },
-      { label: 'When PROD drifts', href: 'https://falconbi.github.io/articles/deploy-drift-recovery/' },
+      { label: 'How TM1 deploys work', href: 'https://falconbi.github.io/articles/how-tm1-deploys-work/' },
       { label: 'Deploying Lenses', href: 'https://falconbi.github.io/articles/deploying-lenses/' },
     ],
   },
 
-  gitdeploy: {
-    title: 'Git Deploy (TM1 Git)',
-    sections: [
-      {
-        heading: 'What this is',
-        body: 'Deploys the model through **TM1\'s own Git integration**, not the classic package pipeline. This screen is the *receive* side: a target server pulls the approved state from the model\'s git repo and applies it. Build + push happen first — build in a Change Set, then push the source server to the repo.',
-      },
-      {
-        heading: 'Target / Branch',
-        body: '**Target** is the server receiving the deploy (e.g. PROD). **Branch** is the git branch to pull — `dev` is the working branch; `live-<target>` is that target\'s drift branch and is not used for deploys.',
-      },
-      {
-        heading: 'Prepare',
-        body: 'Read-only preview. Shows the target\'s **deployed commit** (what it last received), the **pull plan** (exactly what will change — counts by Create/Update/Delete/Skip), and the commit the target would move to. **Full overwrite** means the target has no deployed commit yet — its first pull replaces every object; that needs a reviewed first-pull, done separately.',
-      },
-      {
-        heading: 'Deploy',
-        body: 'Applies the pull to the target, then **control checks** (invariant assertions that must hold on any data) and **reconciles the two gaps TM1 Git can\'t do**: attribute values and object deletes. Expect **Applied — target now at <commit>** and **Control OK**. Deploying is the human approval step — make sure the plan and the Change Set match what was approved.',
-      },
-    ],
-  },
 
   gitdrift: {
-    title: 'Git Drift (live-<target>)',
+    title: 'Drift (live-<target>)',
     sections: [
       {
         heading: 'What this is',
-        body: 'Has the target changed since we last deployed to it? The target saves a copy of itself, and we compare that to the commit it last received. Same = clean, different = drift.',
+        body: 'Has the target changed since it was last deployed to? The target writes its own copy into Git as **live-<target>**, the IDE refreshes **attrs-<target>**, and both are compared with the commit the target last received. Same is clean; different is drift, listed object by object. Read-only.',
       },
       {
-        heading: 'What you see',
-        body: '**Deployed** is the commit the target was given. **live-<target>** is the target\'s current live state. Any object that differs is drift.',
+        heading: 'What blocks and what is carried',
+        body: 'A rule, a process or a cube structure changed on the target is code, and stops the next deploy. Data — elements, subsets, views, chores — is carried: the release starts from the target\'s own copy, so the change survives. Drift on an object the release does not touch is skipped by the pull.',
       },
       {
-        heading: 'When the target has drifted',
-        body: 'Deploys are **paused**. Make the intended change on DEV in a change set and release it, or — if the target is unusable — restore its data folder from the backup taken before the last deploy and use **restored from a backup** (this screen, admin only). **Reseed does not clear Git drift.** There is no automated revert.',
+        heading: 'Why run it by hand',
+        body: 'To see whether a deploy will stop before starting one; to see what the target has done on its own before deciding to sync it to DEV; and to know what a release will have to carry.',
+      },
+      {
+        heading: 'Recovery is not here',
+        body: 'Restoring a target after a bad deploy is **Admin → A deploy went wrong and the target was restored**: the data folder is restored on the server first, then the backup is recorded here in the IDE.',
       },
     ],
     docs: [
-      { label: 'When PROD drifts', href: 'https://falconbi.github.io/articles/deploy-drift-recovery/' },
-      { label: 'Shipping a TM1 change', href: 'https://falconbi.github.io/articles/shipping-tm1-changes/' },
+      { label: 'How TM1 deploys work', href: 'https://falconbi.github.io/articles/how-tm1-deploys-work/' },
     ],
   },
+
 }

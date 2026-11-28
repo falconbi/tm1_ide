@@ -1,7 +1,7 @@
 # Deploy a change set — short walkthrough
 
-About **5 minutes**. This is the simple path: one change set, one release, one target.
-Edge cases and recovery live in the written guides, not in this video.
+About **3 minutes**. The simple path: one change set, DEV to PROD, while PROD has changed by itself.
+Everything else (TEST cycle, sync, carry-back, recovery) lives in the written guide.
 
 ## Before recording
 
@@ -10,146 +10,97 @@ Edge cases and recovery live in the written guides, not in this video.
 | IDE | `http://localhost:8083` |
 | Source server | `TM1_Test_DEV` |
 | Target server | `TM1_Test_PROD` |
-| Example | A closed change set that has **not** been deployed yet |
-| Drift | Clean |
+| DEV | Open change set **Contractor rollup**: a new top-level consolidation **Contractors** in WFP Employee with 2 employees under it (they also stay in their current parent) — set up by OpenCode, see the prompt at the end |
+| PROD | One employee added on PROD only: **Prod New Starter** (stands in for PROD's own daily load) |
+| Idle | No process or chore running on either server |
 | Browser | Dark theme, 100–110% zoom, notifications off |
 | Keep off camera | `.env`, `config/servers.json`, tokens |
 
-The servers are already linked to GitHub. That setup is one-time and is covered in the docs.
-
-**[Bracketed] lines are screen actions — do not read them.**
-
----
-
-## 0:00 — What this shows
-
-**[IDE open on `TM1_Test_DEV`. Point to the Change Sets control in the header.]**
-
-> This is a short walkthrough of shipping one change from DEV to PROD.
->
-> The servers are already connected to GitHub. I have one closed change set ready to deploy.
->
-> We will review it, run the deployment wizard, and check the result.
-
-## 0:20 — One place for change sets
-
-**[Click Change sets.]**
-
-> Change sets live here.
->
-> This is the current set. These are older sets. **New** starts another one.
->
-> Today we only need this one.
-
-## 0:35 — Review the change set
-
-**[Open the change set. Click the report icon. Show the grouped report, then the note field.]**
-
-> Open the report before deploying. It groups the changes by cube, dimension and process. Each entry can show a before and after.
->
-> The note says what this work is and why it is being released.
->
-> This is the review. If something here is wrong, fix it before going further.
-
-## 1:00 — Start the deploy
-
-**[Hover the change set row. Click Deploy.]**
-
-> There is one way to start: **Deploy** on the change set row.
->
-> That opens the wizard for this set.
-
-## 1:10 — Test
-
-**[Step 1: Test. Click Run tests.]**
-
-> Step one runs the model’s tests.
->
-> Here they pass. If a blocking test fails, the wizard stops here.
-
-**[Click Continue to Close.]**
-
-## 1:30 — Close
-
-**[Step 2: Close. Click Close change set.]**
-
-> Closing records the test result and the exact changes that will ship.
->
-> The set is now the release.
-
-## 1:50 — Commit
-
-**[Step 3: Commit. Click Commit.]**
-
-> This saves DEV to Git. That is the model’s history.
->
-> It is not the release. The next step builds the release for PROD.
-
-## 2:10 — Build the release
-
-**[Step 4: Build release. Choose `TM1_Test_PROD`. Click Build release.]**
-
-> Choose PROD as the target and build the release.
->
-> The release starts from what PROD already has. It adds only this change set.
->
-> **Included** will ship. **Left on DEV** will not. For this walkthrough, everything we need is included.
-
-## 2:40 — Review
-
-**[Step 5: Review. Show the list of changes.]**
-
-> Review shows exactly what PROD will receive.
->
-> The drift check is clean. If it were not, the deploy would stop here.
-
-## 3:00 — Approve
-
-**[Step 6: Approve. Type a short note. Click Approve.]**
-
-> Approval is for this exact build.
->
-> It records who approved it and when.
-
-## 3:20 — Deploy
-
-**[Step 7: Deploy. Click Deploy to `TM1_Test_PROD`. Confirm.]**
-
-> Deploy sends the approved build to PROD.
->
-> The control checks run on the target, and the result is recorded.
-
-## 3:40 — Verify
-
-**[Step 8: Verify. Click Check for drift. Show “No drift”. Open Deploy History briefly.]**
-
-> Verify checks PROD again.
->
-> No drift means PROD matches the build it was given.
->
-> Deploy History keeps the record: what shipped, who approved it, and when.
-
-## 4:10 — The Deploy tab
-
-**[Close the wizard. Open Deploy from Change Sets.]**
-
-> The Deploy tab holds the other deploy tools: History, Lenses, Baselines, Drift, Model health and GitHub setup.
->
-> They are separate from this walkthrough. The written guides cover each one.
-
-## 4:35 — Close
-
-**[Return to the IDE.]**
-
-> That is the simple path:
->
-> Review the change set. Run the tests. Close it. Commit DEV. Build for PROD. Review. Approve. Deploy. Verify.
->
-> One change set, one release, one target.
+**[Bracketed] lines are screen actions — do not read them.** Check each button label against the
+screen while recording; the wording below follows the current build.
 
 ---
 
-## Related written guides
+## 0:00 — The problem this solves
+
+**[IDE open on `TM1_Test_DEV`, WFP Employee open in the Dimension Editor, Contractors expanded.]**
+
+> On DEV I've added a Contractors rollup to the Employee dimension.
+>
+> Meanwhile PROD has been loading new starters by itself — it now has an employee DEV has never seen.
+>
+> A TM1 Git deploy replaces the whole dimension. Done the naive way, my change would wipe out PROD's new starter. This deploy keeps both.
+
+## 0:25 — The change set
+
+**[Open Change Sets. Open Contractor rollup. Show the recorded entries.]**
+
+> Everything I did is recorded in this change set: the new consolidation, and the two employees placed under it — each with its before and after.
+>
+> That record is what gets deployed. Not "whatever is on DEV".
+
+**[⋯ menu → Close. Show the tests passing and the set closing.]**
+
+> Closing runs the model's tests, and TM1 Git writes DEV into Git. From here the change set can't be edited — it's the thing that gets tested and deployed.
+
+## 0:55 — Check PROD
+
+**[Deploy → Ready to deploy. Choose Contractor rollup and `TM1_Test_PROD`. Start. Step: Check PROD.]**
+
+> First, the IDE checks PROD is quiet — nothing running, no load about to start.
+>
+> Then TM1 Git on PROD writes PROD's current objects into Git, and Git compares them with what PROD was last given.
+>
+> It finds one thing: the Employee dimension changed on PROD. That's the new starter. It's marked "kept in the release" — not a problem.
+
+## 1:25 — Build release
+
+**[Step: Build release. Click Build.]**
+
+> Build release starts from PROD's own copy of the Employee dimension — so the new starter is already in it.
+>
+> Then it applies only my recorded changes: add Contractors, place two employees under it.
+>
+> Nothing else from DEV comes along — not other people's work, not anything DEV happens to be missing.
+
+## 1:55 — Review
+
+**[Step: Review. Show the lines.]**
+
+> Review says in plain words what PROD will get.
+>
+> Changes: the Employee dimension. One element PROD added itself, kept. Deletes: nothing. PROD keeps everything it has.
+>
+> If anything were going to be removed, it would stop here and name it.
+
+## 2:15 — Approve and deploy
+
+**[Approve. Then Deploy. Let the steps run.]**
+
+> I approve this exact release. Then the deploy runs in order:
+>
+> Save PROD's data, take a backup and tag it in Git, then TM1 Git on PROD pulls the release. The IDE writes what Git can't — attribute values, views and subsets — and checks everything landed.
+
+## 2:40 — Check PROD
+
+**[Switch to `TM1_Test_PROD`. Open WFP Employee. Show Contractors with its 2 employees, and Prod New Starter.]**
+
+> On PROD: the Contractors rollup is there — and the new starter PROD loaded by itself is still there.
+>
+> My change went in. PROD's own work stayed.
+
+**[Open the deploy report. Click "I tested this on TM1_Test_PROD".]**
+
+> Last, I sign it off. The report keeps who approved it, the backup it can be restored from, and who checked it.
+
+## 2:55 — Close
+
+> One change set. A release built from PROD's own copy plus my recorded change. Nothing PROD did is undone.
+>
+> The written guide explains every step, and the code is in the repo if you want to build your own.
+
+---
+
+## Related written guide
 
 - How a TM1 deploy works — https://falconbi.github.io/articles/how-tm1-deploys-work/
-- Deploying Lenses — https://falconbi.github.io/articles/deploying-lenses/

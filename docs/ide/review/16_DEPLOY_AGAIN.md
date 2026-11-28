@@ -147,8 +147,15 @@ Runs first in every deploy; Continue only once it has run.
    - **Rule or process** changed on the target: the deploy stops; offer the carry-back (Part D.4).
    - **Cube structure** changed on the target: the deploy stops; no automatic copy — the developer
      makes the change on DEV in a new change set and deploys it first.
-   - **Chore** schedule changed on the target: kept in the release (Part G.9); the sync copies it
-     to DEV (Part E.6).
+   - **Chore** changed on the target (schedule or steps) — **Decision 1, 27 Nov**: the check names
+     the chore and shows its schedule and steps before and after. Not touched by the change set: kept
+     exactly as the target has it in the release, and the sync copies it to DEV switched off. It
+     **stops** in two cases only:
+     (a) the change set also changed the same chore — name the chore and both changes; the release
+         cannot choose between two versions;
+     (b) a step the target added or changed runs a process the release deletes or renames — name the
+         chore, the step and the process.
+     `choreDecisions` in `core/pre-deploy.js`, tested in `tests/pre-deploy-chore.test.js`.
 4. **Carry-back change set** (rule or process changed on PROD). Three copies of e.g. the Salary
    rule: PROD Last Deployed = old; PROD Live = hand-edited; deploying a copy back to PROD would be
    circular.
@@ -289,18 +296,22 @@ Nothing is written to PROD or DEV.
    open, or closed and not deployed — also changed the same object, stop and name both, **either
    way round** (today's `sharedObjectOrdering`, `core/git-release.js:201`, only catches an older
    one). Carry-back rule: Part D.4.
-7. **Attribute definitions and values:** only this change set's recorded changes. For each recorded
+7. **Attribute definitions and values** — **Decision 2, 27 Nov**: only the values this change set
+   recorded are sent, whether the record came from an IDE edit or a TI run. There is no list of
+   "allowed" attributes to approve. Only this change set's recorded changes. For each recorded
    value: target's Live value = Last Deployed value (only DEV changed) → write DEV's after value;
    Live ≠ Last Deployed and ≠ after value (the target changed it too) → stop, name element,
    attribute and the three values. Values the change set did not record are never written (Sarah).
    Elements DEV doesn't have (the 40) are never written. Remove `wholesale` from
    `core/git-reconcile.js`. **Aliases:** check every alias value written is unique against Live;
    a clash stops Build Release and names both elements.
-8. **Chores** (decided 25 Nov): a chore is two parts — schedule (start time, frequency, mode) and
-   steps (processes and parameters). Take Live's chore file and apply this change set's recorded
-   changes. Both changed the schedule → stop. A chore no change set recorded (e.g. PROD-only
-   operational chores) is never touched — no flag needed. The on/off is not in Git and not part of
-   a deploy: Deploy to PROD keeps PROD's on/off (as today).
+8. **Chores** (decided 25 Nov; stops tightened by Decision 1, 27 Nov): a chore is two parts —
+   schedule (start time, frequency, mode) and steps (processes and parameters). Take Live's chore
+   file and apply this change set's recorded changes. **Stop** when this change set changed the chore
+   and the target changed it too, whether the difference is a schedule field or the step list: the
+   release names the chore and both versions and builds nothing. A chore no change set recorded
+   (e.g. PROD-only operational chores) is never touched — no flag needed. The on/off is not in Git and
+   not part of a deploy: Deploy to PROD keeps PROD's on/off (as today).
 9. Git makes the release commit; the IDE pushes it to `release-<target>` (`--force-with-lease` as
    today) and records it per target (Part A.2). Record per dimension what came from the target
    ("Employee: 40 elements PROD added itself") for Review and the report.

@@ -57,7 +57,8 @@ function fmtDate(ts) {
 function LogEntry({ entry, server, openTab, onDiff }) {
   const meta = ACTION_META[entry.action] ?? { label: entry.action, icon: FileText, colour: 'text-muted-foreground' }
   const Icon = meta.icon
-  const hasDiff = !!(entry.before_state && entry.after_state)
+  // An add has no before, a delete has no after — both are still worth seeing.
+  const hasDiff = !!(entry.before_state || entry.after_state)
 
   // The diff opens here, over the panel — not as another tab. Opening a second
   // surface to read one change made the list hard to follow.
@@ -83,15 +84,16 @@ function LogEntry({ entry, server, openTab, onDiff }) {
         <span className="text-[10px] text-muted-foreground/50 shrink-0">{fmtTime(entry.timestamp)}</span>
       </button>
 
-      {/* Diff / rollback actions — visible on hover */}
-      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+      {/* The diff is a button, not a hover secret: an add or a delete has only one
+          side, which is exactly the case someone wants to look at. */}
+      <div className="flex items-center gap-0.5 shrink-0">
         {hasDiff && (
           <button
             onClick={openDiff}
-            title="View diff"
-            className="p-1 rounded hover:bg-muted text-emerald-500/70 hover:text-emerald-400 transition-colors"
+            title="View change"
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
-            <Diff size={10} />
+            <Diff size={10} /> View change
           </button>
         )}
       </div>
@@ -221,7 +223,18 @@ function SessionRow({ session, server, openTab, onClose, currentUser, isAdmin = 
   const statusLine = [
     `${session.entry_count ?? 0} change${(session.entry_count ?? 0) !== 1 ? 's' : ''}`,
     session.user,
-    isActive ? 'open' : (session.closed_at ? `closed ${fmtDate(session.closed_at)}` : 'closed'),
+    isActive ? 'open'
+      // Closed: always say "closed", then the one word that decides what you can
+      // do with it. Readiness is a token of its own, so a wrong flag shows up
+      // instead of being hidden behind the same word for every state.
+      : (session.closed_at ? `closed ${fmtDate(session.closed_at)}` : 'closed'),
+    isActive ? null
+      : session.no_change_at ? 'nothing to deploy'
+      : session.wont_deploy_at ? 'retired'
+      : session.covered_by ? 'carried by an earlier release'
+      : session.phantom ? 'objects no longer exist'
+      : (session.deployed || session.deployed_target) ? 'deployed'
+      : 'ready to deploy',
     closeTests ? `tests ${closeTests.passed}/${closeTests.total}${closeTests.blocking ? ` (${closeTests.blocking} blocking)` : ''}` : null,
     session.commit_ref ? `commit ${String(session.commit_ref).slice(0, 8)}` : null,
     session.deployed_target ? `deployed to ${session.deployed_target}` : null,
@@ -262,7 +275,10 @@ function SessionRow({ session, server, openTab, onClose, currentUser, isAdmin = 
                 ) : null}
               </div>
               {/* One status line instead of four stacked ones. */}
-              <div className="text-[10px] text-muted-foreground/60 truncate">{statusLine}</div>
+              <div
+                className="text-[10px] text-muted-foreground/60 truncate"
+                title={session.no_change_reason ?? undefined}
+              >{statusLine}</div>
               {descValue && !editingDesc && (
                 <div
                   onClick={e => { e.stopPropagation(); setEditingDesc(true) }}
@@ -522,7 +538,7 @@ export default function ChangeLogPanel({ server, onClose, direction = 'up', onNe
   // A phantom set has no surviving objects and is hidden the same way.
   // Two lists, not five counters: what is still in play, and everything that is
   // finished (deployed, covered, retired, or empty). "Done" is one toggle.
-  const isDone = s => !!(s.deployed || s.covered_by || s.phantom || s.wont_deploy_at)
+  const isDone = s => !!(s.deployed || s.covered_by || s.phantom || s.wont_deploy_at || s.no_change_at)
   const doneCount = allSessions.filter(isDone).length
   const sessions = allSessions.filter(s => showDone ? isDone(s) : !isDone(s))
 
@@ -544,12 +560,17 @@ export default function ChangeLogPanel({ server, onClose, direction = 'up', onNe
             {isFetching && <Loader2 size={10} className="animate-spin text-muted-foreground" />}
           </div>
           {deploy?.center && (
+            // A cog, not a rocket labelled Deploy: this opens the deploy
+            // centre (queue, history, drift, setup), and the panel already says
+            // "Deploy" everywhere else. Icon-only, so the header stops reading
+            // as a row of commands.
             <button
               onClick={() => { onClose?.(); deploy.center() }}
-              title="Open Deploy Center"
-              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              title="Deploy settings — releases, history, drift, model health, sync, setup"
+              aria-label="Deploy settings"
+              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
             >
-              <Rocket size={10} /> Deploy
+              <Cog size={12} />
             </button>
           )}
           {onNew && (

@@ -3,7 +3,7 @@
 function register(app, deps) {
     const { cl, createStartSessionRoute, gateReadOnly, gateWrite, makeClient, mayManageSession, odataKey } = deps
 
-app.post('/api/sessions/start', createStartSessionRoute({ gateReadOnly, startSession: cl.startSession }))
+app.post('/api/sessions/start', createStartSessionRoute({ gateReadOnly, startSession: cl.startSession, assertNoOpenSession: cl.assertNoOpenSession }))
 
 app.post('/api/sessions/close', async (req, res) => {
     try {
@@ -103,7 +103,7 @@ app.post('/api/sessions/resume', async (req, res) => {
             return res.status(409).json({ error: `Change set "${sess.name}" is retired as a phantom and cannot be resumed.` })
         }
         res.json(cl.resumeSession(id))
-    } catch (e) { res.status(500).json({ error: e.message }) }
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message, openSession: e.openSession ?? null }) }
 })
 
 // Part F.4 — the close screen's read-only check: attribute values since the last

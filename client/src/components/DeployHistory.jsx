@@ -1,6 +1,6 @@
 import { request } from '@/lib/api'
 import { useState, Fragment, useEffect } from 'react'
-import { useDeployArchives, useServers } from '@/hooks/useApi'
+import { useDeployArchives, useServers, useDeployObjectSearch } from '@/hooks/useApi'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, XCircle, UserCheck, ArrowRight, Diff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -288,6 +288,9 @@ function GitHistoryPanel() {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [authTick, setAuthTick] = useState(0)
+  const [q, setQ] = useState('')
+  const search = useDeployObjectSearch(target, q)
+  const hits = search.data?.results ?? []
 
   useEffect(() => { if (server) setTarget(server) }, [server])
 
@@ -332,6 +335,46 @@ function GitHistoryPanel() {
       {error && <div className="text-xs text-red-400 px-4 py-3">{error}</div>}
       {!busy && !error && state && (
         <div className="p-4 space-y-3">
+
+          {/* Which deploys shipped this object — read over the deploy records. */}
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Search by object</div>
+            <input
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              placeholder="e.g. WFP Employee — every deploy that shipped it"
+              className="w-full bg-background border border-border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            {q.trim().length >= 2 && (
+              <div className="mt-2 space-y-1.5">
+                {search.isFetching && <p className="text-[11px] text-muted-foreground flex items-center gap-1.5"><Loader2 size={10} className="animate-spin" /> Searching {target}'s deploy records…</p>}
+                {search.error && <p className="text-[11px] text-red-600">{search.error.message}</p>}
+                {!search.isFetching && !search.error && hits.length === 0 && (
+                  <p className="text-[11px] text-muted-foreground italic">No deploy to {target} shipped anything matching "{q.trim()}".</p>
+                )}
+                {hits.map(r => (
+                  <div key={`${r.commit}-${r.at}`} className="text-xs border-b border-border/40 last:border-0 pb-1.5 last:pb-0">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <UserCheck size={10} className="text-emerald-400 shrink-0" />
+                      <button
+                        onClick={() => openDeployReport({ target, commit: r.commit })}
+                        title="Deploy report"
+                        className="font-mono underline underline-offset-2 decoration-border hover:decoration-foreground"
+                      >{String(r.commit ?? '').slice(0, 10)}</button>
+                      <span className="text-muted-foreground">{fmt(r.at)}</span>
+                      <span className="text-muted-foreground">· {r.changeSet?.name ?? 'no change set'}</span>
+                      <span className="text-muted-foreground">· approved by {r.approval?.by ?? '—'}</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground pl-4">
+                      {(r.matched ?? []).map(o => `${o.type ?? 'object'} ${o.name ?? ''}`.trim()).join(' · ')}
+                    </p>
+                  </div>
+                ))}
+                {hits.length > 0 && <p className="text-[10px] text-muted-foreground">{hits.length} deploy{hits.length === 1 ? '' : 's'} shipped it.</p>}
+              </div>
+            )}
+          </div>
+
           {state.deploy ? (
             <div className="text-xs">
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">Latest deploy</div>
@@ -369,6 +412,7 @@ function GitHistoryPanel() {
                   </div>
                 ))}
           </div>
+
         </div>
       )}
     </div>

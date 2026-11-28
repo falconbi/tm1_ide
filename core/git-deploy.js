@@ -966,6 +966,29 @@ async function runDeploy(target, { branch = 'dev', token, gitUser = gitIdentity.
         } catch (e) {
             out.devTests = { error: e.message }
         }
+
+        // Record the deploy against the change set HERE, not only in the HTTP route:
+        // a deploy run from a script or an MCP tool must also stop the set from being
+        // resumed. It is an upsert on (session, target), so the route's own marking
+        // just updates the same row.
+        try {
+            const sid = (linkedSession?.id ?? session?.id ?? sessionId ?? null)
+            if (sid) {
+                const clean = !!out.controlOk && !(out.incomplete?.length) && !out.needsChecking
+                require('./change-log').markSessionDeployed(sid, target, {
+                    status: clean ? 'complete' : 'incomplete',
+                    status_reason: clean ? null : (out.needsChecking
+                        ? `Needs checking: DEV's tests on ${target} failed — ${(out.needsCheckingTests ?? []).join(', ') || 'see the report'}`
+                        : (out.error ?? 'one or more after-pull steps failed')),
+                    release_commit: out.releaseCommit ?? out.targetCommit ?? null,
+                    base_commit: out.baseCommit ?? null,
+                    attrs_commit: out.attrsCommit ?? null,
+                    backup_tag: out.backup?.tag ?? null,
+                    by: by ?? null,
+                })
+                out.markedDeployed = true
+            }
+        } catch (e) { out.markError = e.message }
         return out
     } finally {
         try {

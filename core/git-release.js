@@ -1175,7 +1175,28 @@ async function buildRelease(changeSet, target, { token, gitUser = gitIdentity.us
                 const name = choreMatch[1]
                 const change = records.objects.choreSchedules?.get(String(name).toLowerCase()) ?? null
                 const baseDoc = parseAt(base, inc.file)
-                const r = applyChoreChanges(JSON.parse(liveText), change, { baseJson: baseDoc })
+                const liveDoc = JSON.parse(liveText)
+                // Decision 1(a) (27 Nov): when this change set changed the chore and
+                // the target changed it too, stop and name both. The field-level stop
+                // below only catches a field both sides set; a target that changed its
+                // steps and a set that changed its schedule would otherwise merge
+                // silently, which is exactly the choice a person has to make.
+                const choreShape = (d) => d ? JSON.stringify({
+                    s: d.StartTime ?? null, f: d.Frequency ?? null, m: d.ExecutionMode ?? null,
+                    t: (d.Tasks ?? []).map(t => [t.Step, t.Process?.Name ?? t.Process ?? null, (t.Parameters ?? []).map(p => [p.Name, p.Value])]),
+                }) : null
+                if (change && baseDoc && choreShape(baseDoc) !== choreShape(liveDoc)) {
+                    const setBits = []
+                    if (change.after?.StartTime) setBits.push(`start time ${change.after.StartTime}`)
+                    if (change.after?.Frequency) setBits.push(`frequency ${change.after.Frequency}`)
+                    if (change.after?.ExecutionMode) setBits.push(`commit mode ${change.after.ExecutionMode}`)
+                    return {
+                        ok: false, refused: true,
+                        error: `Build release stopped for chore ${name}: the target changed it, and this change set changed it too${setBits.length ? ` (${setBits.join(', ')})` : ''}. Decide which one wins on DEV, then rebuild. Nothing was built.`,
+                        stops: [`chore ${name}: changed on the target and by this change set`],
+                    }
+                }
+                const r = applyChoreChanges(liveDoc, change, { baseJson: baseDoc })
                 if (r.stops.length) {
                     return { ok: false, refused: true, error: `Build release stopped for chore ${name}: ${r.stops.join('; ')}. Nothing was built.`, stops: r.stops }
                 }

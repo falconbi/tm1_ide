@@ -137,7 +137,7 @@ export default function DeployFlow() {
   const [settings, setSettings] = useState(null)
   const [res, setRes] = useState(null)
   const [drift, setDrift] = useState(null)
-  const [diffEntry, setDiffEntry] = useState(null)
+  const [diffView, setDiffView] = useState(null)
 
   // No reset effect: App keys this component on the change set, so opening it for
   // another set mounts a fresh one. A reset effect re-rendered every field twice.
@@ -216,6 +216,34 @@ export default function DeployFlow() {
   // Open the assertion editor (App owns the overlay). The change set stays open,
   // so after fixing the test the developer reopens Deploy for it and runs the
   // close again.
+  // Review's View change: the target's live file on the left, the release's file on
+  // the right. Read-only; the route reads Git.
+  const openDiff = async (o) => {
+    setError(null)
+    try {
+      const qs = new URLSearchParams({
+        target, type: o.type, name: o.name,
+        ...(o.parent ? { parent: o.parent } : {}),
+        releaseCommit: release?.releaseCommit ?? '',
+      })
+      const d = await GET(`/api/deploy/git/object-diff?${qs.toString()}`)
+      const first = d?.files?.[0] ?? null
+      const lang = o.type === 'rules' ? 'tm1rules'
+        : o.type === 'process' ? 'tm1ti'
+        : o.type === 'subset' ? 'mdx'
+        : o.type === 'view' ? 'mdx'
+        : 'json'
+      setDiffView({
+        title: `${o.type} ${o.name}`,
+        subtitle: `${target} now (left) → release ${String(release?.releaseCommit ?? '').slice(0, 8)} (right)`,
+        beforeText: d?.before ?? '',
+        afterText: d?.after ?? '',
+        language: lang,
+        summary: d?.summary ?? [],
+      })
+    } catch (e) { setError(e.message) }
+  }
+
   const openTests = () => {
     closeShip()
     window.dispatchEvent(new CustomEvent('tm1-open-assertions'))
@@ -539,7 +567,7 @@ export default function DeployFlow() {
 
               {!closedAtOpen && step === 2 && (
                 <div className="space-y-2">
-                  <div className="rounded-md border border-border bg-muted/20 p-3 space-y-2 text-[11px] text-muted-foreground leading-relaxed">
+                  {!alreadyClosed && <div className="rounded-md border border-border bg-muted/20 p-3 space-y-2 text-[11px] text-muted-foreground leading-relaxed">
                     <p>
                       <span className="text-foreground font-medium">What runs:</span> the model's tests (assertions) on {server} —
                       <span className="text-foreground"> behaviour</span> tests check the numbers still produce the approved result,
@@ -558,7 +586,7 @@ export default function DeployFlow() {
                       <span className="font-mono text-foreground"> attrs-{server}</span>. Build Release uses that commit, not the live DEV files.
                     </p>
                     <p className="text-muted-foreground/70">This runs once per change set; an already-closed set shows its commit and tests instead.</p>
-                  </div>
+                  </div>}
                   {session?.closed_at && !closed && (
                     <div className="border border-border rounded-md p-2 space-y-1">
                       <p className="text-[11px] font-semibold">This change set is already closed</p>
@@ -591,8 +619,15 @@ export default function DeployFlow() {
                     </div>
                   )}
                   {shownTests && (
-                    <div className="flex items-baseline gap-2 flex-wrap">
-                      <p className="text-[11px]">Tests: <span className={shownTests.blocking ? 'text-red-600' : 'text-emerald-700'}>{shownTests.passed}/{shownTests.total} passed</span>{shownTests.blocking ? ` · ${shownTests.blocking} blocking` : ''}</p>
+                    <div className={cn('rounded-md border p-2.5 space-y-1', shownTests.blocking ? 'border-red-600/40 bg-red-500/5' : 'border-emerald-600/30 bg-emerald-600/5')}>
+                      <p className={cn('text-xs font-semibold', shownTests.blocking ? 'text-red-600' : 'text-emerald-700')}>
+                        Tests: {shownTests.passed} of {shownTests.total} passed
+                        {shownTests.blocking ? ` · ${shownTests.blocking} blocking` : ''}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        These are the model's logic checks on {server}. A block failure would have stopped the close and left the set open;
+                        a warning is recorded and does not.
+                      </p>
                       {shownTests.total > shownTests.passed && (
                         <button
                           onClick={() => { closeShip(); useStore.getState().setDeployView('health') }}
@@ -652,6 +687,10 @@ export default function DeployFlow() {
               {step === STEP.build && (
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground">The release starts from {target} as it is now and adds this change set. Nothing else from {server} is included.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    For data — dimensions, hierarchies, subsets, views, chores — it begins with {target}'s own copy and applies your recorded changes.
+                    Rules, processes and cube structure come from {server}. Building writes one commit to <code>release-{target}</code>; nothing reaches {target} until Deploy.
+                  </p>
                   {release?.noChange && leftRows.length > 0 && (
                     <p className="text-[11px] text-muted-foreground">This change set has nothing to send. {leftRows.length} other object{leftRows.length === 1 ? '' : 's'} differ on {server} — tick any you want to send too</p>
                   )}
@@ -733,6 +772,10 @@ export default function DeployFlow() {
 
               {step === STEP.review && (
                 <div className="space-y-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    This is the last look. The release is built and nothing has been sent. It is compared with {target} as it is now,
+                    and anything that would be removed, or would change an element's type, needs your explicit yes.
+                  </p>
                   {prep?.error && <p className="text-[11px] text-red-600">{prep.error}</p>}
                   {(() => {
                     const ops = prep?.plan?.ops ?? []
@@ -752,6 +795,13 @@ export default function DeployFlow() {
                       <span className="text-muted-foreground">{actionWord(o)}</span>
                       <span className="text-muted-foreground/60">{o.type}</span>
                       <span className="font-mono">{o.name}{o.parent ? ` (${o.parent})` : ''}</span>
+                      <button
+                        onClick={() => openDiff(o)}
+                        className="ml-auto text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                        title={`What the pull changes on ${target}`}
+                      >
+                        View change
+                      </button>
                     </div>
                   ))}
                   {(release?.leftOnDev ?? []).some(x => x.type === 'dimension') && (
@@ -888,7 +938,7 @@ export default function DeployFlow() {
           )}
         </div>
       </div>
-      {diffEntry && <DiffViewerModal entry={diffEntry} onClose={() => setDiffEntry(null)} />}
+      {diffView && <DiffViewerModal view={diffView} onClose={() => setDiffView(null)} />}
     </div>
   )
 }

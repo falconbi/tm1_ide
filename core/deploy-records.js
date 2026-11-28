@@ -250,6 +250,27 @@ async function list(target, { ideToken } = {}) {
         .map(r => r.userSummary ? r : { ...r, userSummary: userSummary(r) })
 }
 
+// Which deploys shipped an object someone is looking for, newest first (the
+// caller passes records already sorted). Matches the object name or its type,
+// case-insensitive substring, so "wfp employee" finds the dimension and
+// "dimension" lists every dimension any deploy shipped. Each hit carries only
+// the objects that matched, so the row says why it is there.
+function matchByObject(records, query, { type = null } = {}) {
+    const q = String(query ?? '').trim().toLowerCase()
+    if (!q) return []
+    const wantType = type ? String(type).toLowerCase() : null
+    const out = []
+    for (const r of records ?? []) {
+        const matched = (r.objects ?? []).filter(o => {
+            if (wantType && String(o.type ?? '').toLowerCase() !== wantType) return false
+            return String(o.name ?? '').toLowerCase().includes(q)
+                || String(o.type ?? '').toLowerCase().includes(q)
+        })
+        if (matched.length) out.push({ ...r, matched })
+    }
+    return out
+}
+
 // The report for one deployment. Newest wins when a commit was deployed twice
 // (a retry) — both stay in list().
 async function get(target, commit, { ideToken } = {}) {
@@ -257,4 +278,4 @@ async function get(target, commit, { ideToken } = {}) {
     return all.find(r => sameCommit(r.commit, commit)) ?? null
 }
 
-module.exports = { record, list, get, buildRecord, classify, userSummary, updateSignoff, sameCommit, FILE, PREFIX, AREA }
+module.exports = { record, list, get, matchByObject, buildRecord, classify, userSummary, updateSignoff, sameCommit, FILE, PREFIX, AREA }
