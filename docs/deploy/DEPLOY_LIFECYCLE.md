@@ -3,6 +3,9 @@
 Plain-English record of the agreed end-to-end deployment model. Source decisions:
 `docs/deploy/TM1_GIT_EVALUATION.md`, `docs/ide/IMPROVEMENTS.md` 10.1 (hybrid) + 10.2 (readiness).
 
+Videos: [Deploy with Git](https://www.youtube.com/watch?v=fjGa73TdvxI) (the ideas and the screens) and
+[Deploy Walkthrough](https://www.youtube.com/watch?v=g3hwpaYsv4g) (one change set from DEV to PROD).
+
 ## Current release flow — updated 18 Nov 2026
 
 This is the behaviour the code has now; earlier sections below are the design record and proof history.

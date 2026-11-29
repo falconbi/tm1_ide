@@ -82,15 +82,59 @@ const friendlySummary = (s) => String(s ?? '').split(' · ').map(part =>
     .replace(/^-(\d+) edge(s?):/i, '$1 link$2 removed:')
 ).join(' · ')
 
-function StepHeader({ step, phase, steps = OPEN_STEPS }) {
-  const label = phase === 'deploy' ? 'Deploy' : `Pre-deploy ${step} of ${steps.length}`
-  const title = phase === 'deploy' ? 'Deploy it' : steps[step - 1]
+function StepHeader({ step, phase, steps = OPEN_STEPS, busy = '', prog = '' }) {
+  if (phase === 'deploy') {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground">
+          <span className="px-1.5 py-0.5 rounded bg-emerald-700/10 text-emerald-700">Deploy</span>
+          <span>Final step</span>
+          <span className="text-muted-foreground/60">·</span>
+          <span className="text-foreground normal-case tracking-normal font-medium">Send it</span>
+        </div>
+      </div>
+    )
+  }
+
+  // One `running` for the bar and the line below it; per step it is `runningNow`.
+  const running = !!busy
+
   return (
-    <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground">
-      <span className={cn('px-1.5 py-0.5 rounded', phase === 'deploy' ? 'bg-emerald-700/10 text-emerald-700' : 'bg-muted text-foreground')}>{phase === 'deploy' ? 'Deploy' : 'Pre-deploy'}</span>
-      <span>{label}</span>
-      <span className="text-muted-foreground/60">·</span>
-      <span className="text-foreground normal-case tracking-normal font-medium">{title}</span>
+    <div className="space-y-2">
+      {/* The four steps as a rail: what is done, what is running, what is left.
+          The pages below keep their explanation; this is the progress signal. */}
+      <div className="flex items-center gap-1 flex-wrap">
+        {steps.map((label, i) => {
+          const n = i + 1
+          const state = n < step ? 'done' : n === step ? 'now' : 'todo'
+          const runningNow = state === 'now' && running
+          return (
+            <div key={label} className="flex items-center gap-1">
+              <div className={cn('flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border text-[10px]',
+                state === 'done' && 'border-emerald-600/40 bg-emerald-600/10 text-emerald-700',
+                state === 'now' && 'border-foreground/25 bg-muted text-foreground',
+                state === 'todo' && 'border-border text-muted-foreground/60')}>
+                <span className={cn('w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-semibold',
+                  state === 'done' ? 'bg-emerald-600 text-white' : state === 'now' ? 'bg-foreground text-background' : 'bg-muted-foreground/20 text-muted-foreground')}>
+                  {state === 'done' ? '\u2713' : n}
+                </span>
+                <span className="normal-case tracking-normal">{label}</span>
+                {runningNow && <Loader2 size={9} className="animate-spin" />}
+              </div>
+              {i < steps.length - 1 && <span className={cn('w-3 h-px', n < step ? 'bg-emerald-600/50' : 'bg-border')} />}
+            </div>
+          )
+        })}
+      </div>
+      <div className="h-0.5 rounded bg-border overflow-hidden">
+        <div className={cn('h-full bg-emerald-600 transition-all duration-500', running && 'animate-pulse')}
+          style={{ width: `${((step - 1) / steps.length) * 100 + (running ? 6 : 0)}%` }} />
+      </div>
+      {running && prog && (
+        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+          <Loader2 size={10} className="animate-spin" /> {prog}
+        </div>
+      )}
     </div>
   )
 }
@@ -408,8 +452,16 @@ export default function DeployFlow() {
           className={cn('flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0', !busy && 'cursor-move select-none')}
           onMouseDown={startDrag}
         >
-          <Rocket size={14} className="text-emerald-600" />
-          <span className="text-sm font-semibold">Deploy <span className="font-mono text-xs">{session?.name}</span></span>
+          <Rocket size={14} className="text-emerald-600 shrink-0" />
+          {/* The phase is the label; the change set name is the thing being
+              worked on, so it gets the weight and the monospace. */}
+          <span className={cn('shrink-0 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider font-medium',
+            phase === 'pre' ? 'bg-muted text-muted-foreground' : 'bg-emerald-700/10 text-emerald-700')}>
+            {phase === 'pre' ? 'Pre-deploy' : 'Deploy'}
+          </span>
+          <span className="text-sm font-semibold font-mono text-foreground truncate min-w-0" title={session?.name ?? ''}>
+            {session?.name}
+          </span>
           <div className="flex-1" />
           {!busy && <button onClick={closeShip} className="p-1 text-muted-foreground hover:text-foreground"><X size={14} /></button>}
         </div>
@@ -440,7 +492,7 @@ export default function DeployFlow() {
 
           {phase === 'pre' && (
             <>
-              <StepHeader step={step} phase="pre" steps={STEPS} />
+              <StepHeader step={step} phase="pre" steps={STEPS} busy={busy} prog={prog} />
 
               {closedAtOpen && (
                 <div className="rounded-md border border-border bg-muted/20 p-2 text-[11px] text-muted-foreground">
@@ -877,7 +929,7 @@ export default function DeployFlow() {
               <p className="text-xs">Ships <span className="font-semibold">{release?.included?.length ?? 0}</span> object{(release?.included?.length ?? 0) === 1 ? '' : 's'} · release <span className="font-mono">{String(release?.releaseCommit ?? '').slice(0, 10)}</span>.</p>
               <p className="text-[11px] text-muted-foreground">
                 <span className="text-foreground font-medium">If it goes wrong:</span> restore {target}'s data folder from the backup
-                this deploy takes, then use <em>{target} restored from a backup</em> (Deploy → Drift, admin only) to move its pointers back to that backup's tag.
+                this deploy takes, then use <em>A deploy went wrong and the target was restored</em> (Deploy → Admin, administrators) to move its pointers back to that backup's tag.
               </p>
               <label className="flex items-start gap-2 text-xs">
                 <input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} className="mt-0.5" />

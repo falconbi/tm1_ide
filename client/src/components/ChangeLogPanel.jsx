@@ -1,10 +1,11 @@
 import { request } from '@/lib/api'
 import { useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query'
 import { X, ChevronRight, ChevronDown, Clock, Box, Layers, Cog, FileText, FileCheck, Table2, List, Tag, Loader2, Diff, Pencil, RotateCcw, HelpCircle, Plus, Rocket, MoreHorizontal, CheckCircle2, Copy } from 'lucide-react'
 import HelpPanel from '@/components/HelpPanel'
 import DiffViewerModal from '@/components/DiffViewerModal'
-import { useWorkSessions, useWorkSessionLog, useWorkSessionLogVerbose, useUpdateSessionDescription, useResumeWorkSession, useServerLogins } from '@/hooks/useApi'
+import { useWorkSessions, useWorkSessionLog, useWorkSessionLogVerbose, useUpdateSessionDescription, useResumeWorkSession, useServerLogins, useUnownedSaves, useAdoptSaves, useActiveWorkSession } from '@/hooks/useApi'
 import { useStore } from '@/store'
 import { SESSIONS_LIMIT } from '@/lib/deploy/change-sets'
 import { cn } from '@/lib/utils'
@@ -170,6 +171,19 @@ function SessionRow({ session, server, openTab, onClose, currentUser, isAdmin = 
   const isActive = !session.closed_at
   const owns = isAdmin || !session.user || !currentUser || String(session.user).toLowerCase() === String(currentUser).toLowerCase()
   const [menuOpen, setMenuOpen] = useState(false)
+  // The menu is placed on the screen (position: fixed), not inside the scrolling
+  // list, so it is never clipped and never needs a scroll to reach. It opens
+  // upward when there is not room below the button.
+  const [menuPos, setMenuPos] = useState(null)
+  const openMenu = (e) => {
+    if (menuOpen) { setMenuOpen(false); return }
+    const r = e.currentTarget.getBoundingClientRect()
+    const room = window.innerHeight - r.bottom
+    setMenuPos(room < 280
+      ? { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4 }
+      : { right: window.innerWidth - r.right, top: r.bottom + 4 })
+    setMenuOpen(true)
+  }
 
   // Part Q.3 — a deployed change set carries the same sign-off as its deploy
   // record. Read only when there is a deployment to ask about, so the in-play
@@ -304,16 +318,16 @@ function SessionRow({ session, server, openTab, onClose, currentUser, isAdmin = 
           {owns && (
             <div className="relative shrink-0">
               <button
-                onClick={() => setMenuOpen(v => !v)}
+                onClick={openMenu}
                 title="More actions"
                 className="px-1.5 py-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
               >
                 <MoreHorizontal size={13} />
               </button>
-              {menuOpen && (
+              {menuOpen && createPortal(
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-                  <div className="absolute right-0 top-full mt-1 w-48 rounded border border-border bg-card shadow-lg py-1 z-50">
+                  <div data-change-sets-popup className="fixed inset-0 z-[55]" onClick={() => setMenuOpen(false)} />
+                  <div data-change-sets-popup className="fixed w-56 rounded border border-border bg-card shadow-lg py-1 z-[60]" style={menuPos ?? undefined}>
                     <button
                       onClick={() => { setMenuOpen(false); setEditingDesc(v => !v) }}
                       className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-left text-foreground hover:bg-muted"
@@ -384,7 +398,8 @@ function SessionRow({ session, server, openTab, onClose, currentUser, isAdmin = 
                       </button>
                     )}
                   </div>
-                </>
+                </>,
+                document.body
               )}
             </div>
           )}
@@ -523,6 +538,79 @@ function SessionRow({ session, server, openTab, onClose, currentUser, isAdmin = 
   )
 }
 
+// Saves made with no change set open — the deploy process switched off (Simple
+// mode), or no set started. They are on DEV but nothing deploys them: a release
+// carries a change set's records. Shown only when there are some; ticking and
+// pressing the button puts them into the open set, or a new one.
+function UnownedSaves({ server }) {
+  const { data } = useUnownedSaves(server)
+  const { data: active } = useActiveWorkSession(server)
+  const adopt = useAdoptSaves()
+  const entries = data?.entries ?? []
+  const [open, setOpen] = useState(false)
+  const [skip, setSkip] = useState(() => new Set())
+  const [name, setName] = useState('')
+  if (!entries.length) return null
+
+  const chosen = entries.filter(e => !skip.has(e.id)).map(e => e.id)
+  const toggle = (id) => setSkip(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const objects = data?.objects ?? entries.length
+  const first = entries[0]?.timestamp, last = entries[entries.length - 1]?.timestamp
+
+  const run = () => adopt.mutate({ server, ids: chosen, name: active ? null : name }, {
+    onSuccess: (r) => {
+      toast.success(`${r.adopted} change${r.adopted === 1 ? '' : 's'} now in "${r.session?.name}"${r.started ? ' (new change set)' : ''}`)
+      setSkip(new Set()); setName(''); setOpen(false)
+    },
+    onError: (e) => toast.error(e.message),
+  })
+
+  return (
+    <div className="border-b border-amber-600/30 bg-amber-500/5 px-3 py-2 space-y-2">
+      <div className="flex items-center gap-2">
+        <p className="text-[11px] text-amber-700 flex-1">
+          <span className="font-semibold">{entries.length} save{entries.length === 1 ? '' : 's'} ({objects} object{objects === 1 ? '' : 's'}) are not in any change set</span>
+          {' '}— made {fmtDate(first)}{last && fmtDate(last) !== fmtDate(first) ? `–${fmtDate(last)}` : ''} with no change set open. Nothing deploys them until they are in one.
+        </p>
+        <button onClick={() => setOpen(o => !o)} className="px-2 py-1 text-[10px] rounded border border-amber-600/40 text-amber-700 hover:bg-amber-500/10 shrink-0">
+          {open ? 'Hide' : 'Put them in a change set…'}
+        </button>
+      </div>
+      {open && (
+        <div className="space-y-2">
+          <div className="max-h-48 overflow-auto rounded border border-border bg-background">
+            {entries.map(e => {
+              const meta = ACTION_META[e.action] ?? { label: e.action }
+              return (
+                <label key={e.id} className="flex items-baseline gap-2 px-2 py-1 text-[11px] hover:bg-muted/40 cursor-pointer">
+                  <input type="checkbox" checked={!skip.has(e.id)} onChange={() => toggle(e.id)} />
+                  <span className="w-24 shrink-0 text-muted-foreground">{fmtDate(e.timestamp)} {fmtTime(e.timestamp)}</span>
+                  <span className="w-36 shrink-0 text-muted-foreground">{meta.label}</span>
+                  <span className="flex-1 truncate font-mono">{e.object_name}{e.detail && typeof e.detail === 'string' && e.detail.length < 60 ? ` · ${e.detail}` : ''}</span>
+                </label>
+              )
+            })}
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Their before and after are kept, so they travel exactly as if they had been recorded in the change set. Untick any you do not want to deploy.
+            A process run made with no change set open recorded nothing it changed — run it again inside a change set.
+          </p>
+          <div className="flex items-center gap-2">
+            {active
+              ? <span className="text-[11px]">Add to the open change set <span className="font-semibold">{active.name}</span></span>
+              : <input value={name} onChange={e => setName(e.target.value)} placeholder="Name for a new change set"
+                  className="flex-1 max-w-xs bg-muted border border-border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring" />}
+            <button onClick={run} disabled={adopt.isPending || !chosen.length || (!active && !name.trim())}
+              className="px-2.5 py-1 text-[11px] rounded bg-emerald-700 text-white hover:bg-emerald-600 disabled:opacity-40">
+              {adopt.isPending ? 'Working…' : `Put ${chosen.length} in ${active ? 'it' : 'a new change set'}`}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function ChangeLogPanel({ server, onClose, direction = 'up', onNew, deploy = null }) {
   // SessionRow opens the wizard itself; this panel only lists and links.
   const { openTab, username } = useStore()
@@ -551,7 +639,7 @@ export default function ChangeLogPanel({ server, onClose, direction = 'up', onNe
 
   return (
     <>
-      <div className={cn(posClass, 'w-[960px] max-w-[calc(100vw-24px)] bg-popover border border-border rounded-lg shadow-xl z-50 flex flex-col overflow-hidden')} style={{ maxHeight: '70vh' }}>
+      <div className={cn(posClass, 'w-[1200px] max-w-[calc(100vw-24px)] bg-popover border border-border rounded-lg shadow-xl z-50 flex flex-col overflow-hidden')} style={{ maxHeight: '85vh' }}>
         {/* Header */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-muted/30 shrink-0">
           <div className="flex items-center gap-2">
@@ -589,6 +677,7 @@ export default function ChangeLogPanel({ server, onClose, direction = 'up', onNe
             <X size={12} />
           </button>
         </div>
+        <UnownedSaves server={server} />
         {/* Sessions list */}
         <div className="overflow-auto flex-1">
           {sessions.length === 0 && !isFetching && (

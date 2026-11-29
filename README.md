@@ -2,7 +2,7 @@
 
 # TM1 IDE
 
-**An open development experiment for the IBM Planning Analytics (TM1) community.**
+**A research lab for testing AI builds with IBM Planning Analytics (TM1).**
 
 [![CI](https://github.com/falconbi/tm1_ide/actions/workflows/ci.yml/badge.svg)](https://github.com/falconbi/tm1_ide/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
@@ -14,10 +14,13 @@ A browser-based TM1 development environment that explores what modern TM1 develo
 look like. It covers AI agents working through MCP, governed changes and deployment, and web
 applications built on TM1 data.
 
-It's working software, actively developed and shared openly as a codebase to learn from and
-build on. **This is a community project, not a supported product.**
+> [!IMPORTANT]
+> **This is research, not a product.** It's a lab for testing how AI builds TM1 models, and
+> for research and development around that: the IDE, the MCP server and the deploy process.
+> All findings are shared openly, here and in the articles, under the [MIT licence](LICENSE).
+> It isn't supported: no help desk, no guarantees, and no promise of fixes or answers to issues.
 
-[![A view and its rules side by side in the IDE](docs/images/hero.png)](https://www.youtube.com/watch?v=_-BWl_n-aWU)
+[![A view and its rules side by side in the IDE](docs/images/readme/hero.png)](https://www.youtube.com/watch?v=_-BWl_n-aWU)
 
 > [!NOTE]
 > **Security:** the IDE is designed for local, single-user development, not as a shared
@@ -38,15 +41,9 @@ Short videos, a few minutes each, recorded on a live TM1 server.
 | ▶ | **[Dimension Editor](https://www.youtube.com/watch?v=qGAjW8m_vAg)** | Dimensions, hierarchies, attributes, picklists and subsets |
 | ▶ | **[IDE Views](https://www.youtube.com/watch?v=wD6n-vdmCLI)** | Native and MDX views, subsets, hierarchies, working the grid and tracing a number |
 | ▶ | **[Cube Map](https://www.youtube.com/watch?v=MM62ZqC3pjk)** | A whole model on one page: the map, the Runbook and Play a run |
+| ▶ | **[Deploy with Git](https://www.youtube.com/watch?v=fjGa73TdvxI)** | Change sets, the deploy screens, Drift, Model health, Sync DEV, GitHub setup and Admin |
+| ▶ | **[Deploy Walkthrough](https://www.youtube.com/watch?v=g3hwpaYsv4g)** | One change set from DEV to PROD: tests and close, build, review, approve, backup and deploy |
 
-**Coming soon** — in production now:
-
-| | Video | What you'll see |
-|---|---|---|
-| Soon | **MCP Server — build with AI** | An agent builds dimensions, cubes, rules and processes through the MCP server |
-| Soon | **Lenses — a new UI** | Purpose-built screens on live TM1 data, built in the IDE and opened by business users |
-| Soon | **Deploy with Git** | A change set through release, approval and deploy with TM1 Git |
-| Soon | **Administration and installation** | Install the IDE and Lens app, connect a server, and run it day to day |
 
 ---
 
@@ -77,7 +74,7 @@ A financial consolidation engine was built this way, test-first:
 [how it was built](https://falconbi.github.io/articles/consolidation-built-by-ai/) ·
 [MCP server guide](docs/ide/MCP_SERVER.md).
 
-[![An AI agent building a TM1 model through MCP](docs/images/ai-build.png)](docs/ide/MCP_SERVER.md)
+[![An AI agent building a TM1 model through MCP](docs/images/readme/ai-build.png)](docs/ide/MCP_SERVER.md)
 
 ### Governed development
 As more of the building is automated, governance matters more, not less. Every save goes into a
@@ -85,7 +82,7 @@ change set. Tests live in the model. A release ships exactly one change set thro
 Git, with review, approval, deploy and verify steps.
 See the [deployment guides](#deployment), or [why the deploy works this way](https://falconbi.github.io/articles/governed-tm1-deploys/).
 
-<a href="https://falconbi.github.io/articles/how-tm1-deploys-work/"><img src="docs/images/deploy-07-done.png" alt="A finished deploy: PROD up to date, checks passed, data saved, backup recorded, no drift" width="480"></a>
+<a href="https://falconbi.github.io/articles/how-tm1-deploys-work/"><img src="docs/images/readme/deploy-07-done.png" alt="A finished deploy: PROD up to date, checks passed, data saved, backup recorded, no drift" width="480"></a>
 
 ### Deployment
 How a change moves from DEV to PROD without carrying anyone else's work, and without wiping what
@@ -114,6 +111,9 @@ process, step by step, with diagrams) ·
 > with diagrams; [DEPLOY_LIFECYCLE.md](docs/deploy/DEPLOY_LIFECYCLE.md) is the operating detail and
 > the open items.
 >
+> Videos: [Deploy with Git](https://www.youtube.com/watch?v=fjGa73TdvxI) covers the ideas and the screens; [Deploy Walkthrough](https://www.youtube.com/watch?v=g3hwpaYsv4g)
+> takes one change set from DEV to PROD.
+>
 > [Governed TM1 deploys](https://falconbi.github.io/articles/governed-tm1-deploys/) explains why a
 > release ships one change set.
 
@@ -126,7 +126,7 @@ deploy: compare, approve and deploy published Lenses, with per-Lens verification
 
 [How Lens deploy works](https://falconbi.github.io/articles/deploying-lenses/).
 
-![The Lenses home page](docs/images/lenses-home-full.png)
+![The Lenses home page](docs/images/readme/lenses-home-full.png)
 
 ## Three applications, one codebase
 
@@ -142,7 +142,7 @@ v11 and v12) and change logging. The function catalog is shared from `shared/`. 
 
 ## Status and expectations
 
-It's real code, used to build real models, and it's still evolving. Please know before you use it:
+It's a research lab: real code, used to build real models, and still evolving. Please know before you use it:
 
 - **Actively developed.** Features, interfaces and internals change, sometimes in breaking ways.
 - **Still being tested.** Not every feature has been tested on every TM1 version and setup. Expect

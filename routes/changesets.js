@@ -183,6 +183,28 @@ app.post('/api/sessions/:id/unretire', async (req, res) => {
     } catch (e) { res.status(500).json({ error: e.message }) }
 })
 
+// Saves the person made with no change set open (deploy switched off, or none
+// started). Read-only. `days` widens the window (default 30).
+app.get('/api/sessions/unowned', (req, res) => {
+    try {
+        const server = req.query.server
+        if (!server) return res.status(400).json({ error: 'server required' })
+        const entries = cl.getUnownedEntries(server, req.user, { days: req.query.days })
+        res.json({ server, entries, objects: cl.changeObjectCount(entries) })
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }) }
+})
+
+// Put those saves into a change set: the person's open one, or a new one named
+// `name`. Writes only the IDE's change log, so the read-only gate applies.
+app.post('/api/sessions/adopt', (req, res) => {
+    try {
+        const { server, ids, name } = req.body ?? {}
+        if (!server) return res.status(400).json({ error: 'server required' })
+        if (!gateReadOnly(res, server)) return
+        res.json(cl.adoptEntries(server, req.user, ids, { name }))
+    } catch (e) { res.status(e.status ?? 500).json({ error: e.message }) }
+})
+
 app.get('/api/sessions/active', (req, res) => {
     try {
         const s = cl.getActiveSession(req.query.server, req.user)

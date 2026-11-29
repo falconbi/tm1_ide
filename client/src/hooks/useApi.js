@@ -726,6 +726,21 @@ function useServerUser(server) {
 export const useActiveWorkSession  = (server) => { const user = useServerUser(server); return useQuery({ queryKey: ['work-session-active', server, user], queryFn: () => get(`/api/sessions/active?server=${enc(server)}`), enabled: !!server, staleTime: 0, refetchInterval: 0 }) }
 export const useWorkSessions       = (server) => { const user = useServerUser(server); return useQuery({ queryKey: ['work-sessions', server, user], queryFn: () => get(`/api/sessions?server=${enc(server)}&limit=${SESSIONS_LIMIT}`), enabled: !!server, staleTime: 0 }) }
 
+// Saves this person made with no change set open (deploy switched off, or none
+// started), and the mutation that puts them into a change set.
+export const useUnownedSaves = (server) => { const user = useServerUser(server); return useQuery({ queryKey: ['unowned-saves', server, user], queryFn: () => get(`/api/sessions/unowned?server=${enc(server)}`), enabled: !!server, staleTime: 0 }) }
+export const useAdoptSaves = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ server, ids, name }) => post('/api/sessions/adopt', { server, ids, name }),
+    onSuccess: (_, { server }) => {
+      queryClient.invalidateQueries({ queryKey: ['unowned-saves', server] })
+      queryClient.invalidateQueries({ queryKey: ['work-sessions', server] })
+      queryClient.invalidateQueries({ queryKey: ['work-session-active', server] })
+    },
+  })
+}
+
 // The one place screens ask "what is ready to ship?" — derived from the same
 // query, so a count shown in the header, the panel and the Release list agrees.
 export const useChangeSetSummary = (server) => {

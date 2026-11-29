@@ -698,6 +698,56 @@ function writeLog({ server, action, objectType, objectName, detail, beforeState,
     return { hasSession: !!session }
 }
 
+// ── Saves that belong to no change set ─────────────────────────────────────
+// A save made while no change set was open — with the deploy process switched
+// off (Simple mode), or before one was started — is logged with no owner. It is
+// on DEV, but nothing carries it to a target: a release is built from a change
+// set's own records. Adopting puts those records into a change set, so they
+// travel exactly as if they had been recorded there (before/after included).
+//
+// Only the person's own saves are listed and adopted: change sets are personal,
+// and one person's unowned work is never pulled into another's set.
+function getUnownedEntries(server, user, { days = 30, now = Date.now() } = {}) {
+    if (!server || !user) return []
+    const since = new Date(now - Math.max(1, Number(days) || 30) * 86_400_000).toISOString()
+    return db.prepare(`
+        SELECT * FROM log_entries
+        WHERE server = ? AND user = ? AND session_id IS NULL AND timestamp >= ?
+        ORDER BY id ASC
+    `).all(server, user, since).map(parseEntry)
+}
+
+// Move the chosen unowned entries into a change set: the person's open one, or
+// a new one named `name` when none is open. Only entries that are still
+// unowned, on this server and the person's own are moved; anything else in
+// `ids` is reported back as skipped, never silently taken.
+function adoptEntries(server, user, ids = [], { name = null } = {}) {
+    if (!server || !user) throw Object.assign(new Error('server and user required'), { status: 400 })
+    const wanted = [...new Set((ids ?? []).map(Number).filter(n => Number.isInteger(n) && n > 0))]
+    if (!wanted.length) throw Object.assign(new Error('Choose at least one change to put in a change set.'), { status: 400 })
+
+    const run = db.transaction(() => {
+        let session = getActiveSession(server, user)
+        let started = false
+        if (!session) {
+            if (!String(name ?? '').trim()) throw Object.assign(new Error('No change set is open — give the new one a name.'), { status: 400 })
+            session = startSession(String(name).trim(), server, user)
+            started = true
+        }
+        const placeholders = wanted.map(() => '?').join(',')
+        const eligible = db.prepare(`
+            SELECT id FROM log_entries
+            WHERE id IN (${placeholders}) AND server = ? AND user = ? AND session_id IS NULL
+        `).all(...wanted, server, user).map(r => r.id)
+        if (!eligible.length) throw Object.assign(new Error('None of those changes can be adopted: they are already in a change set, or not yours.'), { status: 409 })
+        const marks = eligible.map(() => '?').join(',')
+        db.prepare(`UPDATE log_entries SET session_id = ? WHERE id IN (${marks})`).run(session.id, ...eligible)
+        const skipped = wanted.filter(id => !eligible.includes(id))
+        return { session: db.prepare(`SELECT * FROM sessions WHERE id = ?`).get(session.id), started, adopted: eligible.length, skipped }
+    })
+    return run()
+}
+
 // ── MCP read audit ─────────────────────────────────────────────────────────
 // Every MCP read tool call: who asked (developer + the TM1 login the read ran
 // as), which tool, which object, how many rows came back, and whether it was
@@ -778,4 +828,4 @@ try { db.exec(`ALTER TABLE log_entries ADD COLUMN identity TEXT`) } catch { /* a
 module.exports = {
     openSessionError, assertNoOpenSession, startSession, getSession, getSessionManifest, closeSession, resumeSession, updateSessionDescription, setSessionCommit, setSessionRelease, markSessionDeployed, markSessionNoChange, markSessionWontDeploy, unmarkSessionWontDeploy, markSessionCovered, getActiveSession, getSessions, getAllSessions, getSessionLog, getCrossSessionTouches, getObjectOrdering, getObjectOwner, getEntriesSince, getMaxEntryId, getEntriesSinceId, getSessionLogVerbose, getRecentLog, getObjectHistory, getEntryById, writeLog, writeReadAudit, getReadAudit, pruneReadAudit, findArchivableEntries, pruneEntries, changeObjectCount,
     recordSessionDeploy, getSessionDeploy, getSessionDeploys, getDeploysForSessions, deployTargets, hasAnyDeploy, hasCompleteDeploy, setSessionDeployStatus, latestDeployTo, getDeploysForTarget, recordSessionRelease, getSessionRelease, getSessionReleases,
-    recordTestReclone, latestTestReclone }
+    recordTestReclone, latestTestReclone, getUnownedEntries, adoptEntries }

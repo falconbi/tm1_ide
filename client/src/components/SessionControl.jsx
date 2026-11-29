@@ -92,6 +92,9 @@ export default function SessionControl({ deploy = null }) {
   useEffect(() => {
     if (!showLog && !showModal) return
     const onDown = (e) => {
+      // A menu the panel renders at page level (so it is never clipped) is still
+      // part of the panel: a click on it must not close the panel.
+      if (e.target?.closest?.('[data-change-sets-popup]')) return
       if (wrapRef.current && !wrapRef.current.contains(e.target)) {
         setShowLog(false)
         setShowModal(false)

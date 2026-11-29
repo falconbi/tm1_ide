@@ -84,27 +84,27 @@ Every feature in one numbered list.
 
 | Rules Editor | TI Editor |
 |---|---|
-| ![Rules Editor](../images/1_screenshot.png) | ![TI Editor](../images/2_screenshot.png) |
+| ![Rules Editor](../images/features/1_screenshot.png) | ![TI Editor](../images/features/2_screenshot.png) |
 
 | View Editor — Native | View Editor — MDX |
 |---|---|
-| ![View Editor Native](../images/3_screenshot.png) | ![View Editor MDX](../images/4_screenshot.png) |
+| ![View Editor Native](../images/features/3_screenshot.png) | ![View Editor MDX](../images/features/4_screenshot.png) |
 
 **Split pane — View + Rules (dark theme)**
 
-![Split pane dark theme](../images/5_screenshot.png)
+![Split pane dark theme](../images/features/5_screenshot.png)
 
 | Cube Map | Rules Editor — Minimap + Rules lineage + Data sources |
 | --- | --- |
-| ![Cube Map](../images/6_screenshot_cubemap.png) | ![Rules Editor minimap and lineage](../images/8_screenshot_rules_lineage.png) |
+| ![Cube Map](../images/features/6_screenshot_cubemap.png) | ![Rules Editor minimap and lineage](../images/features/8_screenshot_rules_lineage.png) |
 
 | Native View Builder | Deploy Center — History |
 | --- | --- |
-| ![Native View Builder](../images/7_screenshot_cubeview.png) | ![Deploy History](../images/9_screenshot_deploy_history.png) |
+| ![Native View Builder](../images/features/7_screenshot_cubeview.png) | ![Deploy History](../images/features/9_screenshot_deploy_history.png) |
 
 **Deploy step by step — the release workflow**
 
-![Deploy Release wizard](../images/10_screenshot_deploy_release.png)
+![Deploy Release wizard](../images/features/10_screenshot_deploy_release.png)
 
 ---
 
