@@ -12,6 +12,8 @@ commits that mixed a fix into a feature are included too. New features are not l
 
 ### 2026-12-02
 
+- **Capped cell reads downloaded every row label** — `executeMDX`/`executeView` capped the cells but still fetched every tuple on every axis, so a 500-cell read of a query with millions of rows downloaded millions of row labels first (slow, heavy on TM1 and the IDE/MCP). They now read the axis sizes first and cut only the outermost axis (normally the rows) to the rows the returned cells reach; inner axes stay whole, so cell-to-member mapping (including MCP masking) is unchanged. Checked live on TM1_Test_DEV: capped and full reads map every returned cell to the same members and values
+
 - **MCP partial reads on large cubes** — `read_cells` and `execute_view` cap the cells they return (500/2,000 by default) and only said `truncated: true`, so an AI agent could not tell 500 of 600 cells from 500 of 4 million, and might summarise a sample of a large production cube as if it were the whole. Both tools now return `total_cells` (the cellset's full size, from the axis cardinalities) and, when cut short, a warning telling the agent to screen in TM1 with MDX (FILTER, TOPCOUNT, totals) instead. `truncated` is also exact now: a read that lands exactly on the cap but returned every cell is no longer flagged
 
 ## November 2026

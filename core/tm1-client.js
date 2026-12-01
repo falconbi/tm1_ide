@@ -19,6 +19,25 @@ function cellsetSize(axes) {
     return total
 }
 
+// How many tuples to fetch per axis when only the first maxCells cells are read — or null to
+// fetch them all. Cell ordinals run column-fastest, so callers map a cell to its members from the
+// length of each inner axis (guard.cellMembers, shared/pivot): inner axes must come back whole.
+// Only the outermost axis with more than one tuple (normally the rows) can be cut, to the rows the
+// returned cells reach. One $top applies to every axis, so it is never below an inner axis' size.
+function axisTupleTop(axes, maxCells) {
+    if (!Array.isArray(axes) || !axes.length) return null
+    if (axes.some(a => typeof a?.Cardinality !== 'number' || a.Cardinality === 0)) return null
+    const sorted = [...axes].sort((a, b) => a.Ordinal - b.Ordinal)
+    let outer = -1
+    sorted.forEach((a, i) => { if (a.Cardinality > 1) outer = i })
+    if (outer < 0) return null
+    const inner = sorted.slice(0, outer).map(a => a.Cardinality)
+    const innerCells = inner.reduce((p, n) => p * n, 1)
+    const needed = Math.min(sorted[outer].Cardinality, Math.ceil(maxCells / innerCells))
+    const top = Math.max(needed, ...inner, 1)
+    return top >= Math.max(...sorted.map(a => a.Cardinality)) ? null : top
+}
+
 // With the full size known, truncated is exact; without it, hitting the cap is the only clue.
 function isTruncated(returned, total, maxCells) {
     return total != null ? total > returned : returned >= maxCells
@@ -1392,32 +1411,35 @@ return (d.value ?? [])
 
     async executeMDX(mdx, maxCells = 50_000) {
         const { ID } = await this.post('ExecuteMDX', { MDX: mdx })
-        const [axisData, cellData] = await Promise.all([
-            this.get(`Cellsets('${ID}')/Axes`, { '$expand': 'Tuples($expand=Members($select=Name,UniqueName,Type))' }),
-            this.get(`Cellsets('${ID}')/Cells`, { '$select': 'Ordinal,Value,FormattedValue,Updateable,RuleDerived,Consolidated', '$top': maxCells }),
-        ])
-        try { await this.delete(`Cellsets('${ID}')`) } catch { /* best-effort cleanup */ }
-        const cells = cellData.value
-        const totalCells = cellsetSize(axisData.value)
-        return { Axes: axisData.value, Cells: cells, totalCells, truncated: isTruncated(cells.length, totalCells, maxCells) }
+        return this._readCellset(ID, maxCells, 'Ordinal,Value,FormattedValue,Updateable,RuleDerived,Consolidated')
     }
 
     async executeView(cube, view, maxCells = 50_000) {
         const viewDef = await this.get(`Cubes('${odataKey(cube)}')/Views('${odataKey(view)}')`)
         const { ID }  = await this.post(`Cubes('${odataKey(cube)}')/Views('${odataKey(view)}')/tm1.Execute`, {})
-        const [axisData, cellData] = await Promise.all([
-            this.get(`Cellsets('${ID}')/Axes`, { '$expand': 'Tuples($expand=Members($select=Name,UniqueName,Type))' }),
-            this.get(`Cellsets('${ID}')/Cells`, { '$select': 'Ordinal,Value,FormattedValue,Updateable', '$top': maxCells }),
-        ])
-        try { await this.delete(`Cellsets('${ID}')`) } catch { /* best-effort cleanup */ }
-        const cells = cellData.value
-        const totalCells = cellsetSize(axisData.value)
-        return {
-            Axes: axisData.value,
-            Cells: cells,
-            ViewType: viewDef?.['@odata.type'] ?? null,
-            totalCells,
-            truncated: isTruncated(cells.length, totalCells, maxCells),
+        const res = await this._readCellset(ID, maxCells, 'Ordinal,Value,FormattedValue,Updateable')
+        return { ...res, ViewType: viewDef?.['@odata.type'] ?? null }
+    }
+
+    // Reads a cellset's first maxCells cells and the axis labels those cells need, then deletes it.
+    // The axis sizes come first, so a capped read of a huge query does not download every row label
+    // (millions on a production cube) just to use the first few hundred. See axisTupleTop.
+    async _readCellset(ID, maxCells, cellSelect) {
+        try {
+            const [sizes, cellData] = await Promise.all([
+                this.get(`Cellsets('${ID}')/Axes`, { '$select': 'Ordinal,Cardinality' }).catch(() => null),
+                this.get(`Cellsets('${ID}')/Cells`, { '$select': cellSelect, '$top': maxCells }),
+            ])
+            const top = axisTupleTop(sizes?.value, maxCells)
+            const members = 'Members($select=Name,UniqueName,Type)'
+            const axisData = await this.get(`Cellsets('${ID}')/Axes`, {
+                '$expand': top == null ? `Tuples($expand=${members})` : `Tuples($top=${top};$expand=${members})`,
+            })
+            const cells = cellData.value
+            const totalCells = cellsetSize(sizes?.value ?? axisData.value)
+            return { Axes: axisData.value, Cells: cells, totalCells, truncated: isTruncated(cells.length, totalCells, maxCells) }
+        } finally {
+            try { await this.delete(`Cellsets('${ID}')`) } catch { /* best-effort cleanup */ }
         }
     }
 
@@ -1983,4 +2005,4 @@ return (d.value ?? [])
     }
 }
 
-module.exports = { TM1Client }
+module.exports = { TM1Client, axisTupleTop }

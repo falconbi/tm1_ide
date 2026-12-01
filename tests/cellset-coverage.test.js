@@ -2,17 +2,29 @@
 
 // A capped cell read must say how much of the query it covered: "500 of 4.2 million",
 // not just "there were more" — otherwise an AI can mistake a sample of a big cube for the whole.
+// And it must not download every row label of a huge query just to use the first few hundred.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { TM1Client } = require('../core/tm1-client')
+const { TM1Client, axisTupleTop } = require('../core/tm1-client')
+const { cellMembers } = require('../tools/tm1mcp/guard')
 
+// A fake cellset: cardinalities per axis (null = TM1 reports none); member names are "A<axis>-<i>".
 function fakeClient({ cardinalities, cellsReturned }) {
     const c = Object.create(TM1Client.prototype)
+    c.requests = []
     c.post = async () => ({ ID: 'X' })
     c.delete = async () => {}
-    c.get = async (path) => {
-        if (path.endsWith('/Axes')) return { value: cardinalities.map((n, i) => (n == null ? { Ordinal: i } : { Ordinal: i, Cardinality: n })) }
+    c.get = async (path, params = {}) => {
+        c.requests.push([path, params])
+        if (path.endsWith('/Axes')) {
+            const top = Number(/\$top=(\d+)/.exec(params.$expand ?? '')?.[1] ?? Infinity)
+            return { value: cardinalities.map((n, i) => ({
+                Ordinal: i,
+                ...(n == null ? {} : { Cardinality: n }),
+                ...(params.$expand ? { Tuples: Array.from({ length: Math.min(n ?? 3, top) }, (_, t) => ({ Members: [{ Name: `A${i}-${t}` }] })) } : {}),
+            })) }
+        }
         if (path.endsWith('/Cells')) return { value: Array.from({ length: cellsReturned }, (_, i) => ({ Ordinal: i, Value: 1 })) }
         return {}
     }
@@ -41,6 +53,27 @@ test('executeView reports the same coverage', async () => {
     const res = await fakeClient({ cardinalities: [12, 400000], cellsReturned: 2000 }).executeView('Cube', 'View', 2000)
     assert.equal(res.totalCells, 4_800_000)
     assert.equal(res.truncated, true)
+})
+
+test('a capped read of a huge query fetches only the row labels its cells reach', async () => {
+    const c = fakeClient({ cardinalities: [12, 4_000_000, 1], cellsReturned: 500 })
+    const res = await c.executeMDX('SELECT ...', 500)
+    const rows = res.Axes.find(a => a.Ordinal === 1)
+    assert.equal(rows.Tuples.length, 42)                       // ceil(500 / 12), not 4 million
+    assert.equal(res.Axes.find(a => a.Ordinal === 0).Tuples.length, 12)   // columns whole
+    // the last returned cell still maps to the right members
+    assert.deepEqual(cellMembers(res.Axes, 499), ['A0-7', 'A1-41', 'A2-0'])
+})
+
+test('axisTupleTop keeps inner axes whole and cuts only the outermost', () => {
+    const ax = (...cards) => cards.map((Cardinality, Ordinal) => ({ Ordinal, Cardinality }))
+    assert.equal(axisTupleTop(ax(12, 4_000_000), 500), 42)
+    assert.equal(axisTupleTop(ax(12, 4_000_000, 1), 500), 42)        // WHERE axis ignored
+    assert.equal(axisTupleTop(ax(5000, 4_000_000), 500), 5000)        // wide columns stay whole
+    assert.equal(axisTupleTop(ax(12, 30), 500), null)                 // small query: fetch all
+    assert.equal(axisTupleTop(ax(0, 1_000_000), 500), null)           // {} ON 0 existence checks
+    assert.equal(axisTupleTop([{ Ordinal: 0 }], 500), null)           // no Cardinality reported
+    assert.equal(axisTupleTop(ax(3_000_000), 1), 1)                   // single-axis, cap 1
 })
 
 const { readCoverage } = require('../tools/tm1mcp/coverage')
