@@ -84,3 +84,34 @@ test('the MCP tells the agent a partial read is partial, and how partial', () =>
     assert.match(r.warning, /500 of 4200000 cells/)
     assert.equal(readCoverage(4, { totalCells: 4, truncated: false }).warning, undefined)
 })
+
+const { labelCells } = require('../tools/tm1mcp/coverage')
+const { setup } = require('./_mcp-harness')
+
+test('each cell comes back with its column and row names, titles once as context', () => {
+    const axes = [
+        { Ordinal: 0, Tuples: [{ Members: [{ Name: 'Forecast' }] }, { Members: [{ Name: 'Budget' }] }] },
+        { Ordinal: 1, Tuples: [{ Members: [{ Name: 'CC100' }, { Name: 'Senior' }] }, { Members: [{ Name: 'CC200' }, { Name: 'Senior' }] }] },
+        { Ordinal: 2, Tuples: [{ Members: [{ Name: '2026-06' }, { Name: 'UK' }] }] },
+    ]
+    const out = labelCells(axes, [0, 1, 2, 3].map(o => ({ ordinal: o, value: o * 10 })))
+    assert.equal(out.context, '2026-06 / UK')
+    assert.deepEqual(out.cells.map(c => [c.column, c.row, c.value]), [
+        ['Forecast', 'CC100 / Senior', 0], ['Budget', 'CC100 / Senior', 10],
+        ['Forecast', 'CC200 / Senior', 20], ['Budget', 'CC200 / Senior', 30],
+    ])
+})
+
+test('read_cells returns labelled cells through the real tool, masking unchanged', async () => {
+    const AXES = [
+        { Ordinal: 0, Tuples: [{ Members: [{ Name: 'Salary' }] }, { Members: [{ Name: 'Headcount' }] }] },
+        { Ordinal: 1, Tuples: [{ Members: [{ Name: 'Alice' }] }, { Members: [{ Name: 'Bob' }] }] },
+    ]
+    const CELLS = [0, 1, 2, 3].map(o => ({ Ordinal: o, Value: o, FormattedValue: String(o) }))
+    const h = setup({ policyRaw: { '*': { redact: { cells: [{ cube: 'Payroll', members: ['Salary'], action: 'mask' }] } } } })
+    Object.assign(h.builder, { async executeMDX() { return { Axes: AXES, Cells: CELLS, totalCells: 4, truncated: false } } })
+    const { data } = await h.call('read_cells', { mdx: 'SELECT {[M].[M].[Salary],[M].[M].[Headcount]} ON 0, {[E].[E].[Alice],[E].[E].[Bob]} ON 1 FROM [Payroll]' })
+    assert.deepEqual(data.cells.map(c => [c.column, c.row, c.formatted]), [
+        ['Salary', 'Alice', '***'], ['Headcount', 'Alice', '1'], ['Salary', 'Bob', '***'], ['Headcount', 'Bob', '3'],
+    ])
+})

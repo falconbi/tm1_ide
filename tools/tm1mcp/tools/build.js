@@ -2,7 +2,7 @@
 
 const { z } = require('zod')
 const guard = require('../guard')
-const { readCoverage } = require('../coverage')
+const { readCoverage, labelCells } = require('../coverage')
 const { recordProcessRun } = require('../../../core/process-run')
 const { snapshotDimension, recordDimensionDiff } = require('../../../core/process-capture')
 
@@ -555,7 +555,7 @@ function register(server, { client, ok, esc: odataKey, logChange, logAttributeVa
                 const r = guard.redactCells(pol, { cube: cb, axes: res.Axes, cells, mdx: query })
                 cells = r.cells; redacted += r.redacted
             }
-            return ok({ mdx: query, ...readCoverage(cells.length, res), ...(redacted ? { redacted } : {}), cells })
+            return ok({ mdx: query, ...readCoverage(cells.length, res), ...(redacted ? { redacted } : {}), ...labelCells(res.Axes, cells) })
         }
     )
 
