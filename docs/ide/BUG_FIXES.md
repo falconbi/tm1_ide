@@ -8,6 +8,12 @@ commits that mixed a fix into a feature are included too. New features are not l
 ← [Back to README](../../README.md)
 
 
+## December 2026
+
+### 2026-12-02
+
+- **MCP partial reads on large cubes** — `read_cells` and `execute_view` cap the cells they return (500/2,000 by default) and only said `truncated: true`, so an AI agent could not tell 500 of 600 cells from 500 of 4 million, and might summarise a sample of a large production cube as if it were the whole. Both tools now return `total_cells` (the cellset's full size, from the axis cardinalities) and, when cut short, a warning telling the agent to screen in TM1 with MDX (FILTER, TOPCOUNT, totals) instead. `truncated` is also exact now: a read that lands exactly on the cap but returned every cell is no longer flagged
+
 ## November 2026
 
 - **Alternate-hierarchy subsets** — Subset files carried the dimension but not the hierarchy, so alternate-hierarchy subsets were applied and verified against the main hierarchy and could fail post-deploy verification. `objectFromFile` now keeps the hierarchy and apply/verify use it

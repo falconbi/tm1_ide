@@ -6,6 +6,24 @@ const SAVE_DATA_ALL = require('../ti-processes/save-data-all/process.json')
 const BACKUP = require('../ti-processes/backup/process.json')
 const { rebuildProcess, referencesHierarchy } = require('./hierarchy-gen')
 
+// How many cells a cellset holds in full: the product of its axis sizes (the WHERE/title axis
+// counts 1). Lets a capped read say "500 of 4.2 million", not just "there were more".
+// null when TM1 does not report a Cardinality.
+function cellsetSize(axes) {
+    if (!Array.isArray(axes) || !axes.length) return null
+    let total = 1
+    for (const a of axes) {
+        if (typeof a?.Cardinality !== 'number') return null
+        total *= a.Cardinality
+    }
+    return total
+}
+
+// With the full size known, truncated is exact; without it, hitting the cap is the only clue.
+function isTruncated(returned, total, maxCells) {
+    return total != null ? total > returned : returned >= maxCells
+}
+
 class TM1Client {
     constructor(server, adapter) {
         this.server = server
@@ -1380,7 +1398,8 @@ return (d.value ?? [])
         ])
         try { await this.delete(`Cellsets('${ID}')`) } catch { /* best-effort cleanup */ }
         const cells = cellData.value
-        return { Axes: axisData.value, Cells: cells, truncated: cells.length >= maxCells }
+        const totalCells = cellsetSize(axisData.value)
+        return { Axes: axisData.value, Cells: cells, totalCells, truncated: isTruncated(cells.length, totalCells, maxCells) }
     }
 
     async executeView(cube, view, maxCells = 50_000) {
@@ -1392,11 +1411,13 @@ return (d.value ?? [])
         ])
         try { await this.delete(`Cellsets('${ID}')`) } catch { /* best-effort cleanup */ }
         const cells = cellData.value
+        const totalCells = cellsetSize(axisData.value)
         return {
             Axes: axisData.value,
             Cells: cells,
             ViewType: viewDef?.['@odata.type'] ?? null,
-            truncated: cells.length >= maxCells,
+            totalCells,
+            truncated: isTruncated(cells.length, totalCells, maxCells),
         }
     }
 

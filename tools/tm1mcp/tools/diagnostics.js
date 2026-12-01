@@ -2,6 +2,7 @@
 
 const { z } = require('zod')
 const guard = require('../guard')
+const { readCoverage } = require('../coverage')
 
 // ══════════════════════════════════════════════════════════════════════════════
 // DIAGNOSTICS
@@ -103,7 +104,7 @@ function register(server, { client, ok, policy }) {
             const raw   = (res.Cells ?? []).map(x => ({ ordinal: x.Ordinal, value: x.Value, formatted: x.FormattedValue }))
             const { policy: pol } = await guard.maskPolicyFor(policy, cube, c)   // + parents of masked members
             const { cells, redacted } = guard.redactCells(pol, { cube, axes: res.Axes, cells: raw })
-            return ok({ view_type: res.ViewType ?? null, cell_count: cells.length, truncated: res.truncated ?? false, ...(redacted ? { redacted } : {}), cells })
+            return ok({ view_type: res.ViewType ?? null, ...readCoverage(cells.length, res), ...(redacted ? { redacted } : {}), cells })
         }
     )
 
